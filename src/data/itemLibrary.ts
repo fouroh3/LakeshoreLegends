@@ -5,6 +5,18 @@ import { fateCardLibrary } from "./fateCardLibrary";
 export const itemLibrary: InventoryCard[] = [
   // ITEMS
   {
+    id: "sweet_salvation",
+    name: "Sweet Salvation",
+    type: "item",
+    effect: "Instantly restore your Health to its maximum.",
+    useText: "One-time use",
+    isConsumed: true,
+    rarity: "rare",
+    lore: "An enchanted treat from the magical realm of Fractionland, infused with the power to make you whole again.",
+    whisper: "No matter how many pieces you've lost, one bite will make you whole again.",
+    source: "Fractionland",
+  },
+  {
     id: "tactical_map",
     name: "Tactical Map",
     type: "item",
