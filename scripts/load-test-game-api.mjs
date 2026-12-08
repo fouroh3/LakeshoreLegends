@@ -20,7 +20,7 @@ const baseline = Number(opt("--baseline", "10")); // sequential requests before 
 const passcode = process.env.TEACHER_PASSCODE || "";
 if (!api || !passcode) { console.error("Need --api <url> and TEACHER_PASSCODE in the environment."); process.exit(2); }
 
-const stats = {}; const serverMs = []; const regions = {};
+const failReasons = {}; const stats = {}; const serverMs = []; const regions = {};
 const record = (name, ms, ok) => { (stats[name] ||= { ms: [], fail: 0 }); stats[name].ms.push(ms); if (!ok) stats[name].fail += 1; };
 async function call(name, action, body, method = "POST") {
   const t0 = performance.now();
@@ -34,7 +34,8 @@ async function call(name, action, body, method = "POST") {
     if (st) serverMs.push(Number(st[1]));
     const rg = res.headers.get("x-ll-region"); if (rg) regions[rg] = (regions[rg] || 0) + 1;
     ok = res.ok && json && json.ok !== false;
-  } catch (_) { ok = false; }
+  } catch (e) { ok = false; json = { error: `network/timeout: ${e && e.name}` }; }
+  if (!ok) { const k = `${name}: ${String((json && json.error) || 'http error').slice(0, 120)}`; failReasons[k] = (failReasons[k] || 0) + 1; }
   record(name, performance.now() - t0, ok);
   return { ok, json };
 }
@@ -89,6 +90,7 @@ const ended = await call("battle end", "battleteacherend", { sessionId, teacherT
 if (!ended.ok) console.error("Could not end the test battle:", ended.json);
 
 console.log(`\nServer-side handler time (inside the function): p50 ${pct(serverMs, 50)} ms, p95 ${pct(serverMs, 95)} ms, max ${pct(serverMs, 100)} ms; regions seen: ${JSON.stringify(regions)}`);
+if (Object.keys(failReasons).length) console.log("\nFailure reasons:", JSON.stringify(failReasons, null, 1));
 console.log("\naction            calls   fail    p50ms   p95ms   p99ms   max");
 let failures = 0;
 for (const [name, s] of Object.entries(stats)) {
