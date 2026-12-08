@@ -40,7 +40,8 @@ function connection() {
 async function rest(conn, path, init = {}) {
   const response = await fetch(`${conn.url}/rest/v1/${path}`, {
     ...init,
-    headers: { apikey: conn.key, Authorization: `Bearer ${conn.key}`, "Content-Type": "application/json", ...(init.headers || {}) },
+    // New-style sb_secret_ keys are not JWTs and go in apikey only; legacy service_role keys are JWTs and also go in Authorization.
+    headers: { apikey: conn.key, ...(conn.key.startsWith("sb_") ? {} : { Authorization: `Bearer ${conn.key}` }), "Content-Type": "application/json", ...(init.headers || {}) },
   });
   const text = await response.text();
   if (!response.ok) throw new Error(`Supabase request failed (${response.status}) for ${path.split("?")[0]}: ${text.slice(0, 400)}`);
