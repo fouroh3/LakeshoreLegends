@@ -72,6 +72,15 @@ export async function getFinalExaminerState(raidId = "final_examiner_2026") {
   return normalizeRaidState(data);
 }
 
+function isLockContentionError(error: unknown) {
+  const message = String((error as any)?.message || error || "");
+  return /(?:lock.{0,50}(?:timeout|timed out|busy|acquir|obtain)|(?:timed out|timeout).{0,50}lock)/i.test(message);
+}
+
+function wait(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
 export async function submitFinalExaminerAction(args: {
   raidId?: string;
   classKey: string;
@@ -81,22 +90,32 @@ export async function submitFinalExaminerAction(args: {
   note?: string;
   requestId: string;
 }) {
-  const data = await readJson(`${API_URL}?action=finalexamineraction&_=${Date.now()}`, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({
-      action: "finalexamineraction",
-      raidId: args.raidId ?? "final_examiner_2026",
-      classKey: args.classKey,
-      actionType: args.action,
-      amount: Math.trunc(args.amount),
-      targetBossKey: args.targetBossKey ?? "",
-      note: args.note ?? "",
-      requestId: args.requestId,
-    }),
+  const body = JSON.stringify({
+    action: "finalexamineraction",
+    raidId: args.raidId ?? "final_examiner_2026",
+    classKey: args.classKey,
+    actionType: args.action,
+    amount: Math.trunc(args.amount),
+    targetBossKey: args.targetBossKey ?? "",
+    note: args.note ?? "",
+    requestId: args.requestId,
   });
 
-  return data;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await readJson(`${API_URL}?action=finalexamineraction&_=${Date.now()}`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body,
+      });
+    } catch (error) {
+      if (!isLockContentionError(error) || attempt === 2) throw error;
+      const backoffMs = attempt === 0 ? 1200 : 3000;
+      await wait(backoffMs + Math.floor(Math.random() * 1800));
+    }
+  }
+
+  throw new Error("Final Examiner action could not be completed.");
 }
 
 export async function startFinalExaminerRaid(args: {
