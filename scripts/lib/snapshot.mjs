@@ -37,28 +37,34 @@ export function field(row, ...aliases) {
  * header), blank rows are skipped but never renumbered: class-sheet row N is roster slot N-1.
  * An array of objects (legacy format) has no row numbers, so rows count from 2.
  */
-export function normalizeSheet(name, value, issues) {
+export function normalizeSheet(name, value, issues, warnings = []) {
   if (!Array.isArray(value) || value.length === 0) return [];
   if (!Array.isArray(value[0])) {
     return value.filter((r) => r && typeof r === "object" && !Array.isArray(r)).map((data, i) => ({ sourceRow: i + 2, data }));
   }
-  let headers = value[0].map((h) => cell(h).trim());
-  let width = headers.length;
-  while (width > 0 && headers[width - 1] === "") width -= 1; // trailing empty columns are fine
-  headers = headers.slice(0, width);
-  const blank = headers.findIndex((h) => h === "");
-  if (blank >= 0) issues.push(`${name}: header column ${blank + 1} is blank but later columns have headers.`);
+  const headers = value[0].map((h) => cell(h).trim());
+  // Real sheets carry helper/legacy columns. Rule: the FIRST column with a given header is the data
+  // column (the Apps Script writes its columns left to right); blank-header and repeated-header
+  // columns are dropped, and each is reported as a warning so nothing is silently lost.
+  const keep = [];
   const seen = new Map();
   headers.forEach((h, i) => {
     const key = normalizeKey(h);
-    if (!key) return;
-    if (seen.has(key)) issues.push(`${name}: duplicate header "${h}" (columns ${seen.get(key) + 1} and ${i + 1}).`);
-    else seen.set(key, i);
+    if (!key) {
+      if (value.slice(1).some((row) => cell((row || [])[i]).trim() !== "")) warnings.push(`${name}: column ${i + 1} has data but no header; ignored.`);
+      return;
+    }
+    if (seen.has(key)) {
+      warnings.push(`${name}: repeated header "${h}" in column ${i + 1}; using column ${seen.get(key) + 1} and ignoring this one.`);
+      return;
+    }
+    seen.set(key, i);
+    keep.push([h, i]);
   });
   const rows = [];
   for (let r = 1; r < value.length; r += 1) {
     const raw = value[r] || [];
-    const data = Object.fromEntries(headers.map((h, i) => [h, raw[i] == null ? "" : raw[i]]));
+    const data = Object.fromEntries(keep.map(([h, i]) => [h, raw[i] == null ? "" : raw[i]]));
     if (Object.values(data).every((x) => cell(x).trim() === "")) continue;
     rows.push({ sourceRow: r + 1, data });
   }
@@ -86,7 +92,7 @@ export function prepareSnapshot(snapshot, { anonymize = false } = {}) {
   }
   for (const [name, value] of Object.entries(snapshot.sheets)) {
     if (!KNOWN_SHEETS.includes(name) && !CLASS_SHEET.test(name)) { warnings.push(`Ignoring unrecognised sheet "${name}".`); continue; }
-    sheets[name] = normalizeSheet(name, value, issues);
+    sheets[name] = normalizeSheet(name, value, issues, warnings);
   }
   for (const name of ["Store_Control", "XP_Control"]) if (sheets[name]) sheets[name] = toKeyValue(sheets[name], issues, name);
 

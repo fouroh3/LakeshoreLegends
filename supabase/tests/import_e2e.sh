@@ -17,6 +17,7 @@ do $$ declare r jsonb; begin
   assert exists (select 1 from public.students where student_id = '8-1-003' and last_name = 'Chen' ), 'blank row keeps slot: Bo Chen must be 8-1-003';
   assert (select current_hp from public.player_state where student_id = '8-1-001') = 15, 'hp';
   assert (select pin_hash from public.store_settings where id) = public.ll_sha256_hex('1234'), 'PIN hash must equal the DB hash of the normalised PIN (12-34 -> 1234)';
+  assert (select session_id from public.hp_transactions) = 's1', 'repeated header: first column wins';
   assert (select action from public.guild_actions) = 'STRIKE', 'guild action';
   assert (select count(*) from public.guild_action_events) = 1, 'guild history';
   r := public.api_import_reconcile('00000000-0000-0000-0000-0000000000b1');

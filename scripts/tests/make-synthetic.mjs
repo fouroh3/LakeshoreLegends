@@ -17,6 +17,9 @@ add("HP_State", [["StudentID", "BaseHP", "CurrentHP"], ["8-1-001", 20, 15], ["8-
 add("XP_State", [["StudentID", "Balance"], ["8-1-001", 40], ["8-1-003", 5]]);
 add("Skill_State", [["StudentID", "SkillTokens"], ["8-1-001", 2]]);
 add("Store_Control", [["Key", "Value"], ["StorePIN", "12-34"], ["XPPerPoint", 6], ["StoreLocked", "TRUE"]]);
+// Real HP_Log has helper columns to the right that repeat header names: the FIRST column must win.
+add("HP_Log", [["Timestamp", "SessionID", "StudentID", "Delta", "Before", "After", "Note", "", "SessionID"],
+  ["2026-12-08T17:00:00.000Z", "s1", "8-1-001", -5, 20, 15, "hit", "", "WRONG"]]);
 const xlsx = join(dir, "t.xlsx");
 XLSX.writeFile(wb, xlsx);
 const ga = join(dir, "ga.json");
