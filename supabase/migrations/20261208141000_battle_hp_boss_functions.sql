@@ -179,10 +179,10 @@ begin
     boss_instance_id = case when k.sid <> '' and k.status = 'ACTIVE' then 'boss_' || k.sid else '' end,
     current_state_summary = case
       when k.status <> 'ACTIVE' then 'Inactive'
-      when k.is_follower then 'Paired to ' || k.leader || ' — DO NOT EDIT'
-      when k.eq = '' then 'Active — choose quest'
+      when k.is_follower then 'Paired to ' || k.leader || ' - DO NOT EDIT'
+      when k.eq = '' then 'Active - choose quest'
       when k.et = 'BOSS' then 'Boss Turn'
-      when k.et = 'GUILD' then 'Guild Turn — all guilds may act'
+      when k.et = 'GUILD' then 'Guild Turn - all guilds may act'
       else 'Active' end,
     quest = case when k.is_follower then k.eq else c.quest end,
     round = case when k.is_follower then k.er else c.round end,

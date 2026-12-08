@@ -154,7 +154,7 @@ begin
       'WIS', public.ll_int(public.ll_field(i.ps_row, 'WIS_Bonus'), 0), 'CHA', public.ll_int(public.ll_field(i.ps_row, 'CHA_Bonus'), 0)),
     coalesce((select array_agg(coalesce(public.ll_canonical_skill(s), s) order by coalesce(public.ll_canonical_skill(s), s))
               from unnest(public.ll_split_list(coalesce(public.ll_field(i.class_row, 'Skills', 'Skill'), i.arch_roster->>'Skills'))) s), '{}'),
-    coalesce((select array_agg(distinct pk.skill) from imp_purchased pk where pk.sid = i.sid and pk.skill <> ''), '{}'),
+    coalesce(array(select q.skill from (select pk.skill, min(pk.source_row) as r from imp_purchased pk where pk.sid = i.sid and pk.skill <> '' group by pk.skill) q order by q.r, q.skill), '{}'),
     to_jsonb(public.ll_split_list(public.ll_field(i.ps_row, 'Inventory'))),
     public.ll_field(i.ps_row, 'CompanionURL', 'Companion URL'),
     case when public.ll_field(i.ps_row, 'CompanionStatus') <> '' then public.ll_field(i.ps_row, 'CompanionStatus') else '' end

@@ -164,7 +164,7 @@ as $$
     'WIS_Bonus', public.ll_num(ps.bonus_attributes->>'WIS'), 'CHA_Bonus', public.ll_num(ps.bonus_attributes->>'CHA'),
     'Skills', array_to_string(coalesce(ps.roster_skills, '{}'), ', '),
     'Inventory', coalesce((select string_agg(x, ', ') from jsonb_array_elements_text(ps.inventory) x), ''),
-    'PortraitURL', s.portrait_url, 'CompanionURL', coalesce(ps.companion_url, ''), 'CompanionStatus', coalesce(nullif(ps.companion_status, ''), 'Active')
+    'PortraitURL', s.portrait_url, 'CompanionURL', coalesce(ps.companion_url, ''), 'CompanionStatus', coalesce(ps.companion_status, '')
   ) order by coalesce((regexp_match(s.student_id, '^8-(\d+)-'))[1]::int, 999), s.student_id), '[]'::jsonb)
   from public.students s left join public.player_state ps on ps.student_id = s.student_id where s.roster_status = 'ACTIVE'
 $$;

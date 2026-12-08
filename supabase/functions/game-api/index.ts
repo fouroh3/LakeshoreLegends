@@ -19,6 +19,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
   "Access-Control-Max-Age": "86400",
+  "Access-Control-Expose-Headers": "Server-Timing, x-ll-region",
 };
 
 type Json = Record<string, unknown>;
@@ -266,13 +267,25 @@ async function handle(request: Request): Promise<Response> {
   return json({ ok: false, error: `Unknown action: ${action}` });
 }
 
+const isolateStarted = Date.now();
+let isolateRequests = 0;
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
+  const t0 = performance.now();
+  const nth = ++isolateRequests;
+  let response: Response;
   try {
-    return await handle(request);
+    response = await handle(request);
   } catch (error) {
     // Application errors keep HTTP 200 + { ok:false, error } exactly like the Apps Script API.
     const message = error instanceof Error ? error.message : String(error);
-    return json({ ok: false, error: message });
+    response = json({ ok: false, error: message });
   }
+  // Timing so a slow request can be split into function time vs network time.
+  const total = (performance.now() - t0).toFixed(1);
+  const age = Math.round((Date.now() - isolateStarted) / 1000);
+  response.headers.set("Server-Timing", `handler;dur=${total}, isolate;desc="req ${nth}, age ${age}s"`);
+  response.headers.set("x-ll-region", Deno.env.get("SB_REGION") || Deno.env.get("DENO_REGION") || "unknown");
+  return response;
 });

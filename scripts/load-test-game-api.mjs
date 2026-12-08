@@ -15,19 +15,24 @@ const opt = (n, d = "") => { const i = args.indexOf(n); return i >= 0 ? args[i +
 const api = opt("--api").replace(/\/+$/, "");
 const leader = opt("--leader", "8-1"), pair = opt("--pair", "");
 const users = Number(opt("--users", "60")), seconds = Number(opt("--seconds", "60"));
+const region = opt("--region", ""); // e.g. ca-central-1 : pins the Edge Function region (query param, no CORS preflight)
+const baseline = Number(opt("--baseline", "10")); // sequential requests before the concurrent run
 const passcode = process.env.TEACHER_PASSCODE || "";
 if (!api || !passcode) { console.error("Need --api <url> and TEACHER_PASSCODE in the environment."); process.exit(2); }
 
-const stats = {};
+const stats = {}; const serverMs = []; const regions = {};
 const record = (name, ms, ok) => { (stats[name] ||= { ms: [], fail: 0 }); stats[name].ms.push(ms); if (!ok) stats[name].fail += 1; };
 async function call(name, action, body, method = "POST") {
   const t0 = performance.now();
   let json = null, ok = false;
   try {
-    const res = await fetch(`${api}?action=${action}&_=${Date.now()}`, {
+    const res = await fetch(`${api}?action=${action}&_=${Date.now()}${region ? `&forceFunctionRegion=${region}` : ""}`, {
       method, headers: method === "POST" ? { "Content-Type": "text/plain;charset=UTF-8" } : undefined, body: method === "POST" ? JSON.stringify(body) : undefined,
     });
     json = await res.json();
+    const st = /handler;dur=([\d.]+)/.exec(res.headers.get("server-timing") || "");
+    if (st) serverMs.push(Number(st[1]));
+    const rg = res.headers.get("x-ll-region"); if (rg) regions[rg] = (regions[rg] || 0) + 1;
     ok = res.ok && json && json.ok !== false;
   } catch (_) { ok = false; }
   record(name, performance.now() - t0, ok);
@@ -39,6 +44,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const login = await call("teacher login", "battleteacherlogin", { passcode });
 if (!login.ok) { console.error("Teacher login failed:", login.json); process.exit(1); }
 const token = login.json.teacherToken;
+
+// Sequential baseline: one request at a time shows pure round-trip cost (network + function), no queueing.
+if (baseline > 0) {
+  const t = [];
+  for (let i = 0; i < baseline; i++) { const t0 = performance.now(); await fetch(`${api}?action=ping&_=${Date.now()}${region ? `&forceFunctionRegion=${region}` : ""}`).then((r) => r.text()); t.push(performance.now() - t0); }
+  console.log(`Sequential ping x${baseline}: first ${Math.round(t[0])} ms, then p50 ${pct(t.slice(1), 50)} ms, max ${pct(t.slice(1), 100)} ms`);
+}
 
 const roster = await (await fetch(`${api}?action=roster`)).text();
 const lines = roster.trim().split(/\r?\n/).slice(1).map((l) => l.split('","').map((c) => c.replace(/^"|"$/g, "")));
@@ -76,6 +88,7 @@ const expected = BOSS_HP - bossApplied, actual = Number(boss?.boss?.currentHP);
 const ended = await call("battle end", "battleteacherend", { sessionId, teacherToken: token });
 if (!ended.ok) console.error("Could not end the test battle:", ended.json);
 
+console.log(`\nServer-side handler time (inside the function): p50 ${pct(serverMs, 50)} ms, p95 ${pct(serverMs, 95)} ms, max ${pct(serverMs, 100)} ms; regions seen: ${JSON.stringify(regions)}`);
 console.log("\naction            calls   fail    p50ms   p95ms   p99ms   max");
 let failures = 0;
 for (const [name, s] of Object.entries(stats)) {
