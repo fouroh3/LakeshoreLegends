@@ -5,3 +5,4 @@ supabase/.env
 supabase/.env.*
 migration-snapshots/
 *.snapshot.json
+dist/
