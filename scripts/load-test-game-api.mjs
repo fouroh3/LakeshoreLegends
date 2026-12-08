@@ -27,7 +27,7 @@ async function call(name, action, body, method = "POST") {
   let json = null, ok = false;
   try {
     const res = await fetch(`${api}?action=${action}&_=${Date.now()}${region ? `&forceFunctionRegion=${region}` : ""}`, {
-      method, headers: method === "POST" ? { "Content-Type": "text/plain;charset=UTF-8" } : undefined, body: method === "POST" ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15000), method, headers: method === "POST" ? { "Content-Type": "text/plain;charset=UTF-8" } : undefined, body: method === "POST" ? JSON.stringify(body) : undefined,
     });
     json = await res.json();
     const st = /handler;dur=([\d.]+)/.exec(res.headers.get("server-timing") || "");
