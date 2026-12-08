@@ -36,6 +36,7 @@ const DEFAULT_API_URL =
   "https://script.google.com/macros/s/AKfycbw6gMIFYPvaljF3Ls-waojzprU6bygZZonOIJeKLopN2NSKgkDT-EsRKznxQiGpth_6/exec";
 
 const API_URL =
+  (import.meta as any).env?.VITE_GAME_API_URL ||
   (import.meta as any).env?.VITE_LL_API_URL ||
   (import.meta as any).env?.VITE_HP_API_URL ||
   DEFAULT_API_URL;

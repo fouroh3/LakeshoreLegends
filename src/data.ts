@@ -6,14 +6,19 @@ import {
   getGuildAttributeValues,
 } from "./data/guildBenefits";
 
-// ✅ Lakeshore Legends Apps Script Web App (XP/HP + admin API)
-export const XP_API_URL =
+// Opt-in migration switch. Unset until API parity and a staging import are complete.
+const SUPABASE_GAME_API_URL = String(
+  (import.meta as any).env?.VITE_GAME_API_URL || ""
+).replace(/\/+$/, "");
+const LEGACY_GAME_API_URL =
   "https://script.google.com/macros/s/AKfycbw6gMIFYPvaljF3Ls-waojzprU6bygZZonOIJeKLopN2NSKgkDT-EsRKznxQiGpth_6/exec";
+export const XP_API_URL = SUPABASE_GAME_API_URL || LEGACY_GAME_API_URL;
 
 // ✅ Direct live export of the Master tab. This is not the stale Google
 // "Publish to web" feed; it returns the current sheet and supports CORS.
-export const SHEET_CSV_URL =
-  "https://docs.google.com/spreadsheets/d/1678Zk1sz_GelksvkFzf8l5fYxW7smmfqBDhAF0513Qo/export?format=csv&gid=1383364809";
+export const SHEET_CSV_URL = SUPABASE_GAME_API_URL
+  ? `${SUPABASE_GAME_API_URL}?action=roster`
+  : "https://docs.google.com/spreadsheets/d/1678Zk1sz_GelksvkFzf8l5fYxW7smmfqBDhAF0513Qo/export?format=csv&gid=1383364809";
 
 // ✅ Short cache so purchases show quickly on the dashboard
 let cache: { at: number; students: Student[] } | null = null;
