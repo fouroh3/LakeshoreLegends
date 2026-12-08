@@ -1,7 +1,8 @@
+import { runtimeApiUrl } from "./apiBase";
 export {};
 
 const apiUrl =
-  (import.meta as any).env?.VITE_GAME_API_URL ||
+  runtimeApiUrl() ||
   (import.meta as any).env?.VITE_LL_API_URL ||
   (import.meta as any).env?.VITE_HP_API_URL ||
   (import.meta as any).env?.VITE_HP_WEB_APP_URL ||

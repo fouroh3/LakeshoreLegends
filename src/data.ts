@@ -1,15 +1,14 @@
 // src/data.ts
 
 import type { Student } from "./types";
+import { runtimeApiUrl } from "./apiBase";
 import {
   addGuildSkill,
   getGuildAttributeValues,
 } from "./data/guildBenefits";
 
 // Opt-in migration switch. Unset until API parity and a staging import are complete.
-const SUPABASE_GAME_API_URL = String(
-  (import.meta as any).env?.VITE_GAME_API_URL || ""
-).replace(/\/+$/, "");
+const SUPABASE_GAME_API_URL = runtimeApiUrl();
 const LEGACY_GAME_API_URL =
   "https://script.google.com/macros/s/AKfycbw6gMIFYPvaljF3Ls-waojzprU6bygZZonOIJeKLopN2NSKgkDT-EsRKznxQiGpth_6/exec";
 export const XP_API_URL = SUPABASE_GAME_API_URL || LEGACY_GAME_API_URL;

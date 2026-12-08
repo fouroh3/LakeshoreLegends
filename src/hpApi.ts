@@ -1,8 +1,9 @@
+import { runtimeApiUrl } from "./apiBase";
 // src/hpApi.ts
 
 // ✅ Apps Script Web App (single source of truth)
 export const HP_API_URL =
-  (import.meta as any).env?.VITE_GAME_API_URL ||
+  runtimeApiUrl() ||
   "https://script.google.com/macros/s/AKfycbw6gMIFYPvaljF3Ls-waojzprU6bygZZonOIJeKLopN2NSKgkDT-EsRKznxQiGpth_6/exec";
 
 function stripQuotes(s: string | undefined | null): string {

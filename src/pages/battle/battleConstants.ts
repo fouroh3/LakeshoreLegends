@@ -1,9 +1,10 @@
+import { runtimeApiUrl } from "../../apiBase";
 // src/pages/battle/battleConstants.ts
 export const BATTLE_CONTROL_CSV =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vSsHQNK1vvVY-V6nI4kOEilMlAdcnPCdM50QC3-mO4OQsoBDN0l_ROeTUoob3OhJpKD7zIZPXP1VrJw/pub?gid=653070188&single=true&output=csv";
 
 const APPS_SCRIPT_API_URL =
-  (import.meta as any).env?.VITE_GAME_API_URL ||
+  runtimeApiUrl() ||
   (import.meta as any).env?.VITE_HP_WEB_APP_URL ||
   "https://script.google.com/macros/s/AKfycbw6gMIFYPvaljF3Ls-waojzprU6bygZZonOIJeKLopN2NSKgkDT-EsRKznxQiGpth_6/exec";
 

@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { collection, onSnapshot, query } from "firebase/firestore";
 
 import logoUrl from "../../assets/Lakeshore Legends Logo.png";
-import { db } from "../../firebase";
+import { subscribeGuildActionDocs } from "./firebaseBattle";
 import { useBattleControl } from "./hooks/useBattleControl";
 import { useBossState } from "./hooks/useBossState";
 import { usePageActive } from "./hooks/usePageActive";
@@ -178,33 +177,16 @@ export default function BossDisplayPage() {
     }
 
     const currentRound = Number(primaryBattle.round);
-    const q = query(collection(db, "guildActions"));
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    const unsubscribe = subscribeGuildActionDocs(String(selectedSessionKey), (docs) => {
       const next: Record<string, string> = {};
-
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-
-        if (String(data.sessionId || "") !== String(selectedSessionKey)) {
-          return;
-        }
-
-        if (Number(data.round) !== currentRound) {
-          return;
-        }
-
+      docs.forEach((data: any) => {
+        if (Number(data.round) !== currentRound) return;
         const homeroom = String(data.homeroom || "").trim();
         const guild = String(data.guild || "").trim();
         const action = String(data.action || "").trim().toUpperCase();
-
-        if (!homeroom || !guild || !action) {
-          return;
-        }
-
+        if (!homeroom || !guild || !action) return;
         next[`${homeroom}_${guild}`] = action;
       });
-
       setGuildActionsMap(next);
     });
 
@@ -217,16 +199,14 @@ export default function BossDisplayPage() {
       return;
     }
     // Reuse guildActions: the same collection already powers working HEAL/ATTACK statuses.
-    return onSnapshot(query(collection(db, "guildActions")), (snapshot) => {
+    return subscribeGuildActionDocs(selectedSessionKey, (docs) => {
       const entries: any[] = [];
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-        if (String(data.sessionId || "") !== selectedSessionKey) return;
+      docs.forEach((data: any) => {
         for (const event of Array.isArray(data.history) ? data.history : []) {
           if (event.action !== "ATTACK" && event.action !== "HEAL") continue;
           entries.push({
             ...event,
-            id: String(event.requestId || docSnap.id + ":" + event.at),
+            id: String(event.requestId || data.id + ":" + event.at),
             homeroom: data.homeroom,
             guild: data.guild,
           });

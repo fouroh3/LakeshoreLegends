@@ -1,3 +1,7 @@
+// Lakeshore Legends game-api: Supabase Edge Function that replaces the Apps Script web app.
+// Same URL shape as the Apps Script endpoint: ?action=<name> on GET or POST, parameters in the
+// query string or body (JSON or form-encoded). Every state change is a single Postgres function
+// call (one transaction). The service-role key never leaves this function.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const projectUrl = Deno.env.get("SUPABASE_URL");
@@ -7,282 +11,268 @@ if (!projectUrl || !serviceRoleKey) throw new Error("Missing Supabase server sec
 const db = createClient(projectUrl, serviceRoleKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
+
+const TOKEN_TTL_SECONDS = 12 * 60 * 60;
+const allowedOrigin = Deno.env.get("GAME_API_ALLOWED_ORIGIN") || "*";
 const corsHeaders = {
-  "Access-Control-Allow-Origin": Deno.env.get("GAME_API_ALLOWED_ORIGIN") || "*",
+  "Access-Control-Allow-Origin": allowedOrigin,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Max-Age": "86400",
 };
+
+type Json = Record<string, unknown>;
+class ApiError extends Error {}
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" },
+    headers: { ...corsHeaders, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
   });
 }
-function csvCell(value: unknown) {
-  const text = String(value == null ? "" : value);
-  return '"' + text.replace(/"/g, '""') + '"';
+function text(body: string, type = "text/plain; charset=utf-8") {
+  return new Response(body, { status: 200, headers: { ...corsHeaders, "Content-Type": type, "Cache-Control": "no-store" } });
 }
-function asNumber(value: unknown, fallback = 0) {
-  const number = Number(value);
-  return Number.isFinite(number) ? number : fallback;
+const now = () => new Date().toISOString();
+const norm = (v: unknown) => String(v == null ? "" : v).trim();
+const truthy = (v: unknown) => ["1", "true", "yes", "y", "on"].includes(norm(v).toLowerCase());
+
+async function sha256Hex(value: string) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-function normalizeId(value: unknown) {
-  return String(value == null ? "" : value).trim().replace(/\s+/g, "").toUpperCase();
+function randomToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return "t3_" + Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-async function parseBody(request: Request) {
-  const raw = await request.text();
+
+async function rpc(fn: string, args?: Json) {
+  const { data, error } = await db.rpc(fn, args);
+  if (error) throw new ApiError(error.message || "Database error.");
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Request parsing (query string wins over body, as in the Apps Script)
+// ---------------------------------------------------------------------------
+async function parseBody(request: Request): Promise<Json> {
+  if (request.method !== "POST") return {};
+  const raw = (await request.text()).trim();
   if (!raw) return {};
-  if (raw.trim().startsWith("{")) return JSON.parse(raw);
+  if (raw.startsWith("{") || raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
   return Object.fromEntries(new URLSearchParams(raw));
 }
-async function oneRow(query: any) {
-  const { data, error } = await query;
-  if (error) throw error;
-  return Array.isArray(data) ? (data[0] || null) : data;
-}
-function camelBattleControl(row: any) {
-  const turn = String(row.turn || "BOSS").toUpperCase();
-  return {
-    homeroom: row.homeroom || "",
-    status: row.status || "",
-    quest: row.quest || "",
-    round: row.round || 1,
-    turn,
-    pairTo: row.pair_to || "",
-    leaderHomeroom: row.leader_homeroom || "",
-    activeBattleSessionId: row.active_battle_session_id || "",
-    sessionId: row.active_battle_session_id || "",
-    bossKey: row.boss_key || "",
-    bossInstanceId: row.boss_instance_id || "",
-    currentStateSummary: row.current_state_summary || "",
-    lastUpdated: row.last_updated || "",
-    guildAttacks: turn === "GUILD" ? "OPEN" : "CLOSED",
-  };
-}
-async function requireActiveBattle(homeroom: string, sessionId: string) {
-  const row = await oneRow(
-    db.from("battle_controls")
-      .select("*")
-      .eq("homeroom", homeroom)
-      .eq("active_battle_session_id", sessionId)
-      .maybeSingle()
-  );
-  if (!row || String(row.status).toUpperCase() !== "ACTIVE") {
-    throw new Error("No active battle is available for this homeroom.");
-  }
-  return row;
-}
-async function assertBossAttackAllowed(body: any) {
-  const homeroom = String(body.homeroom || "").trim();
-  const bossInstanceId = String(body.bossInstanceId || "").trim();
-  const round = Math.floor(asNumber(body.round));
-  if (!homeroom || !bossInstanceId) throw new Error("Missing battle context.");
-  const control = await oneRow(
-    db.from("battle_controls").select("*").eq("homeroom", homeroom).limit(1)
-  );
-  if (!control || String(control.status).toUpperCase() !== "ACTIVE") {
-    throw new Error("No active battle is available for this homeroom.");
-  }
-  if (String(control.turn).toUpperCase() !== "GUILD") throw new Error("Boss attacks are closed during Boss Turn.");
-  if (round !== Number(control.round)) throw new Error("This attack belongs to a different round.");
-  if (String(control.boss_instance_id || "") !== bossInstanceId) throw new Error("Boss does not match the active battle.");
-  return control;
+
+// ---------------------------------------------------------------------------
+// Teacher authorization: shared passcode -> server-issued token (hash stored, 12 h).
+// The passcode hash lives in the TEACHER_PASSCODE_SHA256 function secret.
+// ---------------------------------------------------------------------------
+function clientKey(request: Request) {
+  const forwarded = request.headers.get("x-forwarded-for") || request.headers.get("cf-connecting-ip") || "";
+  return forwarded.split(",")[0].trim() || "unknown";
 }
 
-async function getRosterCsv() {
-  const { data: students, error: studentError } = await db.from("students")
-    .select("student_id,first_name,last_name,display_name,homeroom,guild,portrait_url,roster_status");
-  if (studentError) throw studentError;
-  const { data: states, error: stateError } = await db.from("player_state")
-    .select("student_id,base_attributes,bonus_attributes,roster_skills,purchased_skills,inventory,companion_url,companion_status");
-  if (stateError) throw stateError;
-  const stateById = new Map((states || []).map((row: any) => [row.student_id, row]));
-  const header = ["StudentID","First Name","Last Name","Homeroom","Guild","STR","DEX","CON","INT","WIS","CHA","STR_Bonus","DEX_Bonus","CON_Bonus","INT_Bonus","WIS_Bonus","CHA_Bonus","Skills","Inventory","PortraitURL","CompanionURL","CompanionStatus"];
-  const rows = (students || [])
-    .filter((student: any) => String(student.roster_status).toUpperCase() === "ACTIVE")
-    .map((student: any) => {
-      const state: any = stateById.get(student.student_id) || {};
-      const base = state.base_attributes || {};
-      const bonus = state.bonus_attributes || {};
-      const attrs = ["STR","DEX","CON","INT","WIS","CHA"];
-      const values = [
-        student.student_id,
-        student.first_name,
-        student.last_name,
-        student.homeroom,
-        student.guild,
-        ...attrs.map((key) => asNumber(base[key] ?? base[key.toLowerCase()])),
-        ...attrs.map((key) => asNumber(bonus[key] ?? bonus[key.toLowerCase()])),
-        [...(state.roster_skills || []), ...(state.purchased_skills || [])].join(";"),
-        Array.isArray(state.inventory) ? state.inventory.join(";") : state.inventory,
-        student.portrait_url,
-        state.companion_url,
-        state.companion_status,
-      ];
-      return values.map(csvCell).join(",");
-    });
-  return [header.map(csvCell).join(","), ...rows].join("\r\n");
+async function verifyTeacher(request: Request, args: Json): Promise<{ token: string }> {
+  const token = norm(args.teacherToken);
+  const passcode = norm(args.passcode);
+  if (token && (await rpc("api_teacher_session_valid", { p_hash: await sha256Hex(token) })) === true) return { token };
+
+  const configured = (Deno.env.get("TEACHER_PASSCODE_SHA256") || "").trim().toLowerCase();
+  const client = clientKey(request);
+  if (passcode && configured) {
+    if ((await rpc("api_teacher_login_blocked", { p_client: client })) === true) {
+      throw new ApiError("Too many failed teacher logins. Wait a few minutes and try again.");
+    }
+    if ((await sha256Hex(passcode)) === configured) {
+      const next = randomToken();
+      await rpc("api_teacher_session_create", { p_hash: await sha256Hex(next), p_ttl_seconds: TOKEN_TTL_SECONDS });
+      return { token: next };
+    }
+    await rpc("api_teacher_login_failed", { p_client: client });
+  }
+  throw new ApiError("Teacher authorization failed.");
 }
 
-async function routeGet(action: string, url: URL) {
-  if (!action || action === "ping") return json({ ok: true, message: "Lakeshore Legends Supabase API is live", now: new Date().toISOString() });
+function stripAuth(args: Json): Json {
+  const copy = { ...args };
+  delete copy.teacherToken;
+  delete copy.passcode;
+  delete copy.action;
+  return copy;
+}
+
+// ---------------------------------------------------------------------------
+// Action tables. GET: public reads. POST: student writes. TEACHER: needs a valid teacher.
+// ---------------------------------------------------------------------------
+const csvCell = (v: unknown) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+const ROSTER_COLUMNS = [
+  "StudentID", "Name", "Homeroom", "Guild", "Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma",
+  "STR_Bonus", "DEX_Bonus", "CON_Bonus", "INT_Bonus", "WIS_Bonus", "CHA_Bonus", "Skills", "Inventory", "PortraitURL", "CompanionURL", "CompanionStatus",
+];
+
+const publicGet: Record<string, (a: Json) => Promise<unknown>> = {
+  versions: () => rpc("api_versions"),
+  hp: () => rpc("api_hp_all"),
+  bossstate: (a) => rpc("api_boss_state", { p_instance: norm(a.bossInstanceId), p_key: norm(a.bossKey) }),
+  finalexaminerstate: (a) => rpc("api_final_examiner_state", { p_raid: norm(a.raidId) }),
+  battlecontrol: () => rpc("api_battle_control"),
+  xpstate: () => rpc("api_xp_state"),
+  xpsummary: (a) => rpc("api_xp_summary", { p: { studentId: a.studentId, includeHistory: truthy(a.includeHistory), includeAttributes: truthy(a.includeAttributes) } }),
+  skillsummary: (a) => rpc("api_skill_summary", { p: { studentId: a.studentId, includeHistory: truthy(a.includeHistory) } }),
+  skillsnapshot: () => rpc("api_skill_snapshot"),
+  guildtotals: (a) => rpc("api_guild_totals", { p_homeroom: norm(a.homeroom) }),
+  recomputeguildtotals: (a) => rpc("api_guild_totals", { p_homeroom: norm(a.homeroom) }),
+  battleguildtotals: async () => ({ ok: false, disabled: true, error: "Battle_GuildTotals has been disabled for performance." }),
+  recomputebattleguildtotals: async () => ({ ok: false, disabled: true, error: "Battle_GuildTotals has been disabled for performance." }),
+  battlecontext: (a) => rpc("api_battle_context", { p_homeroom: norm(a.homeroom) }),
+  guildactions: (a) => rpc("api_guild_actions_get", { p_session: norm(a.sessionId) }),
+  ensure: async () => ({ ok: true, ensured: true, now: now() }),
+};
+
+// action -> RPC for student-facing writes (no teacher token)
+const publicPost: Record<string, string> = {
+  log: "api_hp_log",
+  logbatch: "api_hp_log",
+  bossdelta: "api_boss_delta",
+  spendxp: "api_spend_xp",
+  purchaseskill: "api_purchase_skill",
+  finalexamineraction: "api_final_examiner_action",
+  guildaction: "api_guild_action_submit",
+};
+
+// action -> RPC for teacher/admin writes (valid teacher token or passcode required)
+const teacherPost: Record<string, string> = {
+  battleteacherstart: "api_battle_start",
+  battleteacheradvance: "api_battle_advance",
+  battleteachersetturn: "api_battle_set_turn",
+  battleteacherpause: "api_battle_pause",
+  battleteacherresume: "api_battle_resume",
+  battleteacherend: "api_battle_end",
+  adminimportstudents: "api_admin_import_students",
+  adminassignguildbatch: "api_admin_assign_guild_batch",
+  admincurrencysnapshot: "api_admin_currency_snapshot",
+  adminadjustcurrency: "api_admin_adjust_currency",
+  adminyearrolloverpreview: "api_admin_rollover_preview",
+  adminmigrateplayerstate: "api_admin_migrate_player_state",
+  admininventorysnapshot: "api_admin_inventory_snapshot",
+  adminadjustinventory: "api_admin_adjust_inventory",
+  adminupdatestudent: "api_admin_update_student",
+  adminarchivestudent: "api_admin_archive_student",
+  adminarchivedstudents: "api_admin_archived_students",
+  adminrestorestudent: "api_admin_restore_student",
+  admindeletearchivedstudent: "api_admin_delete_archived_student",
+  adminabilitysnapshot: "api_admin_ability_snapshot",
+  adminupdateabilities: "api_admin_update_abilities",
+  adminadjustskill: "api_admin_adjust_skill",
+  adminmovestudent: "api_admin_move_student",
+  adminstoresnapshot: "api_admin_store_snapshot",
+  adminupdatestore: "api_admin_update_store",
+  adminsystemstatus: "api_admin_system_status",
+  adminupdatecompanion: "api_admin_update_companion",
+};
+// RPCs that take no argument
+const noArg = new Set(["api_admin_currency_snapshot", "api_admin_rollover_preview", "api_admin_migrate_player_state", "api_admin_inventory_snapshot",
+  "api_admin_archived_students", "api_admin_store_snapshot", "api_admin_system_status"]);
+
+async function runRpc(fn: string, args: Json) {
+  return noArg.has(fn) ? await rpc(fn) : await rpc(fn, { p: args });
+}
+
+function withToken(result: unknown, token: string) {
+  if (result && typeof result === "object" && !Array.isArray(result)) return { ...(result as Json), teacherToken: token };
+  return { ok: true, result, teacherToken: token };
+}
+
+// ---------------------------------------------------------------------------
+// Router
+// ---------------------------------------------------------------------------
+async function handle(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const query: Json = Object.fromEntries(url.searchParams);
+  const body = await parseBody(request);
+  const args: Json = { ...body, ...query };
+  const action = norm(args.action).toLowerCase();
+
+  if (!action || action === "ping") return json({ ok: true, message: "Lakeshore Legends API is live", backend: "supabase", ts: now() });
+  if (action === "options") return text("");
+
+  // ---- reads ----
   if (action === "roster") {
-    return new Response(await getRosterCsv(), {
-      headers: { ...corsHeaders, "Content-Type": "text/csv; charset=utf-8" },
-    });
+    const rows = ((await rpc("api_roster_rows")) as Json[]) || [];
+    const lines = [ROSTER_COLUMNS.map(csvCell).join(",")];
+    for (const row of rows) lines.push(ROSTER_COLUMNS.map((c) => csvCell(row[c])).join(","));
+    return text(lines.join("\r\n"), "text/csv; charset=utf-8");
   }
-  if (action === "hp") {
-    const { data, error } = await db.from("player_state").select("student_id,base_hp,current_hp").order("student_id");
-    if (error) throw error;
-    return json({ ok: true, hp: (data || []).map((row: any) => ({ studentId: row.student_id, baseHP: row.base_hp, currentHP: row.current_hp })), now: new Date().toISOString() });
-  }
-  if (action === "bossstate") {
-    const instanceId = url.searchParams.get("bossInstanceId") || "";
-    const bossKey = url.searchParams.get("bossKey") || "";
-    if (!instanceId) throw new Error("Missing bossInstanceId.");
-    let boss = await oneRow(db.from("boss_instances").select("*").eq("boss_instance_id", instanceId).maybeSingle());
-    if (!boss && bossKey) {
-      const { error } = await db.from("boss_instances").insert({
-        boss_instance_id: instanceId,
-        boss_key: bossKey,
-        boss_name: bossKey.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (letter: string) => letter.toUpperCase()),
-        max_hp: 2000,
-        current_hp: 2000,
-      });
-      if (error) throw error;
-      boss = await oneRow(db.from("boss_instances").select("*").eq("boss_instance_id", instanceId).maybeSingle());
-    }
-    if (!boss) throw new Error("Boss instance not found.");
-    return json({ ok: true, boss: { bossInstanceId: boss.boss_instance_id, bossKey: boss.boss_key, bossName: boss.boss_name, maxHP: boss.max_hp, currentHP: boss.current_hp, updatedAt: boss.updated_at } });
-  }
-  if (action === "battlecontrol") {
-    const { data, error } = await db.from("battle_controls").select("*").order("homeroom");
-    if (error) throw error;
-    return json({ ok: true, rows: (data || []).map(camelBattleControl), now: new Date().toISOString() });
-  }
-  if (action === "battlecontext") {
-    const homeroom = url.searchParams.get("homeroom") || "";
-    const row = await oneRow(db.from("battle_controls").select("*").eq("homeroom", homeroom).maybeSingle());
-    if (!row) throw new Error("Homeroom not found in Battle_Control: " + homeroom);
-    const leader = row.leader_homeroom || row.homeroom;
-    const leaderRow = leader === row.homeroom ? row : await oneRow(db.from("battle_controls").select("*").eq("homeroom", leader).maybeSingle());
-    return json({ ok: true, homeroom: row.homeroom, leaderHomeroom: leader, activeBattleSessionId: leaderRow?.active_battle_session_id || "", bossKey: leaderRow?.boss_key || "", bossInstanceId: leaderRow?.boss_instance_id || "", round: leaderRow?.round || 1, turn: leaderRow?.turn || "BOSS", quest: leaderRow?.quest || "", status: leaderRow?.status || "", now: new Date().toISOString() });
-  }
-  if (action === "versions") {
-    return json({ ok: true, adminApiVersion: "supabase-v1", hpLastWriteIso: "", xpLastWriteIso: "", now: new Date().toISOString() });
-  }
-  if (action === "guildtotals") {
-    const homeroom = url.searchParams.get("homeroom") || "";
-    let query = db.from("students").select("homeroom,guild,player_state(base_hp,current_hp)").eq("roster_status", "ACTIVE");
-    if (homeroom) query = query.eq("homeroom", homeroom);
-    const { data, error } = await query;
-    if (error) throw error;
-    const totals = new Map<string, any>();
-    for (const row of data || []) {
-      const state = Array.isArray((row as any).player_state) ? (row as any).player_state[0] : (row as any).player_state;
-      if (!state) continue;
-      const key = row.homeroom + "|" + (row.guild || "Unguilded");
-      const total = totals.get(key) || { UpdatedAt: new Date().toISOString(), Homeroom: row.homeroom, Guild: row.guild || "Unguilded", Members: 0, TotalBaseHP: 0, TotalCurrentHP: 0 };
-      total.Members += 1;
-      total.TotalBaseHP += state.base_hp;
-      total.TotalCurrentHP += state.current_hp;
-      totals.set(key, total);
-    }
-    const rows = [...totals.values()].map((row) => ({ ...row, PctHP: row.TotalBaseHP ? row.TotalCurrentHP / row.TotalBaseHP : 0 }));
-    return json({ ok: true, rows, updatedAt: new Date().toISOString() });
-  }
-  if (action === "xpstate") {
-    const row = await oneRow(db.from("store_settings").select("*").eq("id", true).maybeSingle());
-    if (!row) throw new Error("Store settings are not configured.");
-    return json({ ok: true, storeLocked: row.store_locked, windowLabel: row.window_label, xpPerPoint: row.xp_per_point, skillTokenCost: row.skill_token_cost, maxPointsPerOpen: row.max_points_per_open, openNonce: row.open_nonce, now: new Date().toISOString(), xpLastWriteIso: row.updated_at });
-  }
-  if (action === "finalexaminerstate") {
-    const raidId = url.searchParams.get("raidId") || "final_examiner_2026";
-    const [classes, bosses, events] = await Promise.all([
-      db.from("final_examiner_classes").select("*").eq("raid_id", raidId).order("class_key"),
-      db.from("final_examiner_bosses").select("*").eq("raid_id", raidId).order("boss_key"),
-      db.from("final_examiner_events").select("*").eq("raid_id", raidId).order("created_at", { ascending: false }).limit(80),
-    ]);
-    if (classes.error) throw classes.error;
-    if (bosses.error) throw bosses.error;
-    if (events.error) throw events.error;
-    const mapClass = (row: any) => ({ classKey: row.class_key, label: row.label, startingHP: row.starting_hp, currentHP: row.current_hp, updatedAt: row.updated_at });
-    const mapBoss = (row: any) => ({ bossKey: row.boss_key, bossName: row.boss_name, maxHP: row.max_hp, currentHP: row.current_hp, locked: row.locked, defeated: row.defeated, updatedAt: row.updated_at });
-    const mapEvent = (row: any) => ({ timestamp: row.created_at, classKey: row.class_key, classLabel: (classes.data || []).find((entry: any) => entry.class_key === row.class_key)?.label || "", action: row.action, targetBossKey: row.target_boss_key, targetBossName: (bosses.data || []).find((entry: any) => entry.boss_key === row.target_boss_key)?.boss_name || "", requestedAmount: row.requested_amount, appliedAmount: row.applied_amount, overkillLost: row.overkill_lost, classHPAfter: row.class_hp_after, bossHPAfter: row.boss_hp_after });
-    const classRows = classes.data || [];
-    const bossRows = bosses.data || [];
-    const eventRows = events.data || [];
-    const minions = bossRows.filter((boss: any) => boss.boss_key !== "FINAL_EXAMINER");
-    const finalBoss = bossRows.find((boss: any) => boss.boss_key === "FINAL_EXAMINER");
-    const allMinionsDefeated = minions.length > 0 && minions.every((boss: any) => boss.defeated || boss.current_hp <= 0);
-    const phase = finalBoss && finalBoss.defeated ? "VICTORY" : allMinionsDefeated ? "FINAL_EXAMINER" : "MINIONS";
-    return json({ ok: true, raidId, active: classRows.length > 0 && bossRows.length > 0, phase, classes: classRows.map(mapClass), bosses: bossRows.map(mapBoss), events: eventRows.map(mapEvent), latestEvent: eventRows.length ? mapEvent(eventRows[0]) : null, updatedAt: new Date().toISOString() });
-  }
-  return json({ ok: false, error: "API action not migrated yet: " + action }, 501);
-}
+  if (publicGet[action] && request.method !== "POST") return json(await publicGet[action](args));
+  if (publicGet[action] && !publicPost[action] && !teacherPost[action]) return json(await publicGet[action](args));
 
-async function routePost(action: string, body: any) {
-  if (action === "bossdelta") {
-    await assertBossAttackAllowed(body);
-    const { data, error } = await db.rpc("apply_boss_delta", {
-      p_request_id: String(body.requestId || ""),
-      p_boss_instance_id: String(body.bossInstanceId || ""),
-      p_boss_key: String(body.bossKey || ""),
-      p_delta: Math.trunc(asNumber(body.delta)),
-      p_action_type: String(body.actionType || "ATTACK"),
-      p_round: Math.floor(asNumber(body.round)) || null,
-      p_homeroom: String(body.homeroom || ""),
-      p_guild: String(body.guild || ""),
-      p_source: String(body.source || ""),
-    });
-    if (error) throw error;
-    return json(data);
+  // ---- teacher login ----
+  if (action === "battleteacherlogin") {
+    const verified = await verifyTeacher(request, args);
+    return json({ ok: true, teacherToken: verified.token, expiresInSeconds: TOKEN_TTL_SECONDS, now: now() });
   }
-  if (action === "log" || action === "logbatch") {
-    const sessionId = String(body.sessionId || "");
-    const entries = action === "log"
-      ? [{ studentId: body.studentId, delta: body.delta, note: body.note }]
-      : body.entries;
-    if (!sessionId) throw new Error("Missing sessionId.");
-    const { data: controls, error: controlsError } = await db.from("battle_controls")
-      .select("homeroom,active_battle_session_id,status")
-      .eq("active_battle_session_id", sessionId)
-      .eq("status", "ACTIVE");
-    if (controlsError) throw controlsError;
-    if (!controls?.length) throw new Error("No active battle is available for this session.");
-    const allowedHomerooms = new Set(controls.map((row: any) => row.homeroom));
-    const ids = (entries || []).map((entry: any) => normalizeId(entry.studentId));
-    const { data: owners, error: ownerError } = await db.from("students")
-      .select("student_id,homeroom")
-      .in("student_id", ids);
-    if (ownerError) throw ownerError;
-    if ((owners || []).length !== ids.length || owners.some((row: any) => !allowedHomerooms.has(row.homeroom))) {
-      throw new Error("HP entries do not match the active battle roster.");
+  if (action === "battleteachersync") {
+    const verified = await verifyTeacher(request, args);
+    return json(withToken(await rpc("api_battle_sync"), verified.token));
+  }
+
+  // ---- final examiner start: open for first start, teacher required to restart ----
+  if (action === "finalexaminerstart" || action === "startfinalexaminerraid") {
+    const raid = norm(args.raidId) || "final_examiner_2026";
+    let token = "";
+    if ((await rpc("api_final_examiner_exists", { p_raid: raid })) === true) token = (await verifyTeacher(request, args)).token;
+    const result = await rpc("api_final_examiner_start", { p: stripAuth(args) });
+    return json(token ? withToken(result, token) : result);
+  }
+
+  // ---- student writes ----
+  if (publicPost[action]) {
+    if (request.method !== "POST") throw new ApiError("Use POST for this action.");
+    const payload = stripAuth(args);
+    if (action === "guildaction") {
+      // The URL's action routes the request; the guild's own action (ATTACK/HEAL/...) travels as guildAction.
+      payload.action = norm(body.guildAction) || (query.action ? norm(body.action) : "");
     }
-    const { data, error } = await db.rpc("apply_hp_batch", {
-      p_request_id: String(body.requestId || ""),
-      p_session_id: sessionId,
-      p_entries: entries,
-      p_note: String(body.note || ""),
-    });
-    if (error) throw error;
-    return json(data);
+    return json(await runRpc(publicPost[action], payload));
   }
-  return json({ ok: false, error: "API action not migrated yet: " + action }, 501);
+
+  // ---- teacher / admin writes ----
+  if (teacherPost[action]) {
+    if (request.method !== "POST") throw new ApiError("Use POST for this action.");
+    const verified = await verifyTeacher(request, args);
+    return json(withToken(await runRpc(teacherPost[action], stripAuth(args)), verified.token));
+  }
+
+  // ---- media (R2). Files stay in R2; only configuration/URLs live in Postgres. ----
+  if (["adminconfiguremedia", "adminupdatemediapublicurl", "adminuploadmedia"].includes(action)) {
+    const verified = await verifyTeacher(request, args);
+    const { handleMedia } = await import("./media.ts");
+    return json(withToken(await handleMedia(action, stripAuth(args), db), verified.token));
+  }
+  if (action === "adminstartnewschoolyear") {
+    const verified = await verifyTeacher(request, args);
+    const result = (await rpc("api_admin_start_new_school_year", { p: stripAuth(args) })) as Json;
+    return json(withToken(result, verified.token));
+  }
+
+  return json({ ok: false, error: `Unknown action: ${action}` });
 }
 
 Deno.serve(async (request: Request) => {
-  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   try {
-    const url = new URL(request.url);
-    const action = String(url.searchParams.get("action") || "").toLowerCase();
-    if (request.method === "GET") return await routeGet(action, url);
-    if (request.method === "POST") return await routePost(action, await parseBody(request));
-    return json({ ok: false, error: "Method not allowed." }, 405);
+    return await handle(request);
   } catch (error) {
+    // Application errors keep HTTP 200 + { ok:false, error } exactly like the Apps Script API.
     const message = error instanceof Error ? error.message : String(error);
-    return json({ ok: false, error: message }, 400);
+    return json({ ok: false, error: message });
   }
 });
-
