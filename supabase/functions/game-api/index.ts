@@ -2,7 +2,7 @@
 // Same URL shape as the Apps Script endpoint: ?action=<name> on GET or POST, parameters in the
 // query string or body (JSON or form-encoded). Every state change is a single Postgres function
 // call (one transaction). The service-role key never leaves this function.
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "./db.ts";
 
 const projectUrl = Deno.env.get("SUPABASE_URL");
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
