@@ -1,3 +1,4 @@
+import { fetchGuarded } from "./apiBase";
 import { runtimeApiUrl } from "./apiBase";
 /**
  * Lakeshore Legends — Boss API client
@@ -70,7 +71,9 @@ function normBossState(
 }
 
 async function fetchJsonStrict(url: string, init?: RequestInit) {
-  const res = await fetch(url, init);
+  const res = await fetchGuarded(url, init, {
+    retry: init?.method !== "POST" || /"requestId":"[^"]/.test(String(init?.body ?? "")),
+  });
   const text = await res.text();
 
   let json: any;

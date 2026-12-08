@@ -1,3 +1,4 @@
+import { fetchGuarded } from "./apiBase";
 import { runtimeApiUrl } from "./apiBase";
 // src/hpApi.ts
 
@@ -121,13 +122,13 @@ export async function submitHpDelta({
   // ✅ Always include a requestId for dedupe
   body.set("requestId", String(requestId || makeRequestId()));
 
-  const res = await fetch(HP_API_URL, {
+  const res = await fetchGuarded(HP_API_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
     },
     body: body.toString(),
-  });
+  }, { retry: true });
 
   let data: any = null;
   try {

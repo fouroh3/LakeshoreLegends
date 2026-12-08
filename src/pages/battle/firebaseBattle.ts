@@ -8,7 +8,7 @@ import {
 } from "firebase/firestore";
 
 import { db } from "../../firebase";
-import { runtimeApiUrl } from "../../apiBase";
+import { runtimeApiUrl, fetchGuarded } from "../../apiBase";
 
 // Guild-action status/history lives in Firestore by default. When the runtime backend is
 // Supabase it is written through game-api and read by polling (no Firestore calls at all).
@@ -29,11 +29,11 @@ export async function submitGuildAction(params: {
 }) {
   const apiUrl = runtimeApiUrl();
   if (apiUrl) {
-    const res = await fetch(`${apiUrl}?action=guildaction`, {
+    const res = await fetchGuarded(`${apiUrl}?action=guildaction`, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify({ ...params, guildAction: params.action }),
-    });
+    }, { retry: !!params.event?.requestId });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json?.ok === false) throw new Error(json?.error || "Guild action was not saved.");
     return;
