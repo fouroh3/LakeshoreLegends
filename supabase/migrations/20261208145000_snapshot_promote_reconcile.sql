@@ -171,7 +171,7 @@ begin
   -- Current HP is applied after base HP so the check constraint always holds.
   update public.player_state ps set current_hp = greatest(0, least(ps.base_hp, coalesce(
       (select public.ll_int(coalesce(nullif(public.ll_field(h.row_data, 'CurrentHP'), ''), public.ll_field(h.row_data, 'BaseHP')), ps.base_hp) from imp_hp h where h.sid = ps.student_id limit 1),
-      (select public.ll_int(i.arch_hp->>'currentHP', ps.base_hp) from imp_students i where i.sid = ps.student_id), ps.base_hp)));
+      (select public.ll_int(i.arch_hp->>'currentHP', ps.base_hp) from imp_students i where i.sid = ps.student_id), ps.base_hp))) where true;
   select count(*) into n from public.player_state; v_counts := v_counts || jsonb_build_object('player_state', n);
 
   -- ---- transactions (rows for unknown students are skipped and reported) -----
@@ -341,15 +341,15 @@ create or replace function public.ll_wipe_live_data() returns void
 language plpgsql security definer set search_path = ''
 as $$
 begin
-  delete from public.guild_action_events; delete from public.guild_actions; delete from public.battle_sessions;
-  delete from public.boss_events; delete from public.boss_instances;
-  delete from public.final_examiner_events; delete from public.final_examiner_bosses; delete from public.final_examiner_classes;
-  delete from public.final_examiner_config;
-  delete from public.hp_transactions; delete from public.xp_transactions; delete from public.skill_transactions;
-  delete from public.inventory_transactions; delete from public.ability_transactions; delete from public.roster_transactions;
-  delete from public.media_transactions; delete from public.archived_roster; delete from public.player_state;
-  update public.students set moved_to_student_id = null; delete from public.students;
-  delete from public.mutation_receipts;
+  delete from public.guild_action_events where true; delete from public.guild_actions where true; delete from public.battle_sessions where true;
+  delete from public.boss_events where true; delete from public.boss_instances where true;
+  delete from public.final_examiner_events where true; delete from public.final_examiner_bosses where true; delete from public.final_examiner_classes where true;
+  delete from public.final_examiner_config where true;
+  delete from public.hp_transactions where true; delete from public.xp_transactions where true; delete from public.skill_transactions where true;
+  delete from public.inventory_transactions where true; delete from public.ability_transactions where true; delete from public.roster_transactions where true;
+  delete from public.media_transactions where true; delete from public.archived_roster where true; delete from public.player_state where true;
+  update public.students set moved_to_student_id = null where true; delete from public.students where true;
+  delete from public.mutation_receipts where true;
 end $$;
 
 -- ---------------------------------------------------------------------------

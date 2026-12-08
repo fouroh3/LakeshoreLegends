@@ -459,16 +459,16 @@ begin
   end loop;
   update public.school_year_archives set table_counts = v_counts where archive_id = v_id;
 
-  delete from public.guild_action_events; delete from public.guild_actions; delete from public.battle_sessions;
-  delete from public.boss_events; delete from public.boss_instances;
-  delete from public.final_examiner_events; delete from public.final_examiner_bosses; delete from public.final_examiner_classes;
-  delete from public.hp_transactions; delete from public.xp_transactions; delete from public.skill_transactions;
-  delete from public.inventory_transactions; delete from public.ability_transactions; delete from public.roster_transactions;
-  delete from public.media_transactions; delete from public.archived_roster; delete from public.player_state;
-  update public.students set moved_to_student_id = null; delete from public.students;
+  delete from public.guild_action_events where true; delete from public.guild_actions where true; delete from public.battle_sessions where true;
+  delete from public.boss_events where true; delete from public.boss_instances where true;
+  delete from public.final_examiner_events where true; delete from public.final_examiner_bosses where true; delete from public.final_examiner_classes where true;
+  delete from public.hp_transactions where true; delete from public.xp_transactions where true; delete from public.skill_transactions where true;
+  delete from public.inventory_transactions where true; delete from public.ability_transactions where true; delete from public.roster_transactions where true;
+  delete from public.media_transactions where true; delete from public.archived_roster where true; delete from public.player_state where true;
+  update public.students set moved_to_student_id = null where true; delete from public.students where true;
   update public.store_settings set store_locked = true, open_nonce = replace(gen_random_uuid()::text, '-', ''), updated_at = now() where id;
   update public.battle_controls set status = 'INACTIVE', quest = '', round = 1, turn = 'GUILD', pair_to = '', leader_homeroom = '',
-    active_battle_session_id = '', boss_key = '', boss_instance_id = '', current_state_summary = 'Inactive', last_updated = now();
+    active_battle_session_id = '', boss_key = '', boss_instance_id = '', current_state_summary = 'Inactive', last_updated = now() where true;
 
   return jsonb_build_object('ok', true, 'archiveLabel', v_label, 'archiveName', 'Lakeshore Legends Archive - ' || v_label,
     'archiveUrl', '', 'archiveId', v_id, 'archiveSheets', jsonb_array_length(to_jsonb(v_tables)), 'clearedStudents', v_cleared,
