@@ -133,7 +133,7 @@ export default function FinalExaminerRaid() {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 2000);
+    const timer = window.setInterval(() => void refresh(), 4000);
     return () => window.clearInterval(timer);
   }, [refresh]);
 
