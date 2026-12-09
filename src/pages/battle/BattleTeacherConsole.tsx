@@ -1,12 +1,11 @@
 // src/pages/battle/BattleTeacherConsole.tsx
 
 import { useEffect, useMemo, useState } from "react";
-import { collection, onSnapshot, query } from "firebase/firestore";
 
 import AppTopBar from "../../components/AppTopBar";
 import { submitBossDelta } from "../../bossApi";
 import { loadStudents } from "../../data";
-import { db } from "../../firebase";
+import { subscribeGuildActionDocs } from "./firebaseBattle";
 import { fetchHpMap, submitHpDelta } from "../../hpApi";
 import { getBossMeta } from "./battleBossMeta";
 import {
@@ -396,12 +395,9 @@ export default function BattleTeacherConsole() {
       return;
     }
     const currentRound = Number(primaryBattle.round);
-    const q = query(collection(db, "guildActions"));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    const unsubscribe = subscribeGuildActionDocs(String(selectedSessionKey), (docs) => {
       const next: GuildActionMap = {};
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-        if (String(data.sessionId || "") !== String(selectedSessionKey)) return;
+      docs.forEach((data: any) => {
         if (Number(data.round) !== currentRound) return;
         const homeroom = String(data.homeroom || "").trim();
         const guild = String(data.guild || "").trim();

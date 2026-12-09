@@ -1,0 +1,4 @@
+project_id = "lakeshore-legends"
+
+[functions.game-api]
+verify_jwt = false

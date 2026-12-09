@@ -1,0 +1,5 @@
+\set p random(0,4)
+\set rid random(1,1000000000)
+select public.api_boss_delta(jsonb_build_object('requestId','atk-'||:client_id||'-'||:rid,
+  'bossInstanceId',(select boss_instance_id from public.battle_controls where homeroom = '8-'||(2*:p+1)),
+  'bossKey','KEEPER_SHADOWS','delta',-1,'round',1,'homeroom','8-'||(2*:p+1),'guild','Blades'));

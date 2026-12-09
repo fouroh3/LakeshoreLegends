@@ -1,3 +1,5 @@
+import { fetchGuarded } from "./apiBase";
+import { runtimeApiUrl } from "./apiBase";
 /**
  * Lakeshore Legends — Boss API client
  * Uses text/plain POST bodies to avoid CORS preflight on Apps Script.
@@ -36,6 +38,7 @@ const DEFAULT_API_URL =
   "https://script.google.com/macros/s/AKfycbw6gMIFYPvaljF3Ls-waojzprU6bygZZonOIJeKLopN2NSKgkDT-EsRKznxQiGpth_6/exec";
 
 const API_URL =
+  runtimeApiUrl() ||
   (import.meta as any).env?.VITE_LL_API_URL ||
   (import.meta as any).env?.VITE_HP_API_URL ||
   DEFAULT_API_URL;
@@ -68,7 +71,9 @@ function normBossState(
 }
 
 async function fetchJsonStrict(url: string, init?: RequestInit) {
-  const res = await fetch(url, init);
+  const res = await fetchGuarded(url, init, {
+    retry: init?.method !== "POST" || /"requestId":"[^"]/.test(String(init?.body ?? "")),
+  });
   const text = await res.text();
 
   let json: any;

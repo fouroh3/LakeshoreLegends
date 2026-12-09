@@ -1,0 +1,7 @@
+\set p random(0,4)
+\set slot random(1,25)
+\set d (2*random(0,1)-1)
+\set rid random(1,1000000000)
+select public.api_hp_log(jsonb_build_object('sessionId', (select active_battle_session_id from public.battle_controls where homeroom = '8-'||(2*:p+1)),
+  'requestId','hp-'||:client_id||'-'||:rid,
+  'studentId','8-'||(2*:p+1)||'-'||lpad(:slot::text,3,'0'),'delta',:d,'note','load'));

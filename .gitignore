@@ -1,1 +1,8 @@
 node_modules
+.env
+.env.*
+supabase/.env
+supabase/.env.*
+migration-snapshots/
+*.snapshot.json
+dist/

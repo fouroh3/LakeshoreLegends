@@ -1,0 +1,7 @@
+\set p random(0,4)
+\set rid random(1,1000000000)
+\set g random(0,3)
+select public.api_guild_action_submit(jsonb_build_object(
+  'sessionId',(select active_battle_session_id from public.battle_controls where homeroom = '8-'||(2*:p+1)),
+  'homeroom','8-'||(2*:p+1),'round',1,'guild',(array['Blades','Scouts','Scholars','Shadows'])[1+:g],'action','ATTACK',
+  'event',jsonb_build_object('requestId','ga-'||:client_id||'-'||:rid,'amount',3,'targets','[]'::jsonb)));
