@@ -249,7 +249,13 @@ async function handle(request: Request): Promise<Response> {
   if (teacherPost[action]) {
     if (request.method !== "POST") throw new ApiError("Use POST for this action.");
     const verified = await verifyTeacher(request, args);
-    return json(withToken(await runRpc(teacherPost[action], stripAuth(args)), verified.token));
+    let result = await runRpc(teacherPost[action], stripAuth(args));
+    if (teacherPost[action] === "api_admin_system_status" || teacherPost[action] === "api_admin_migrate_player_state") {
+      // The admin page also expects its API version (must equal ADMIN_API_VERSION) and the image storage status.
+      const { mediaStatus } = await import("./media.ts");
+      result = { ...(result as Json), adminApiVersion: "2026-09-18.2", ...(await mediaStatus(db)) };
+    }
+    return json(withToken(result, verified.token));
   }
 
   // ---- media (R2). Files stay in R2; only configuration/URLs live in Postgres. ----

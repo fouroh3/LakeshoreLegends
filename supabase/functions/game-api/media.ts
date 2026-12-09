@@ -86,6 +86,10 @@ async function putObject(cfg: Json, key: string, body: Uint8Array, contentType: 
 const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 const MAX_BYTES = 8 * 1024 * 1024;
 
+export async function mediaStatus(db: any): Promise<Json> {
+  return publicStatus(await loadConfig(db));
+}
+
 export async function handleMedia(action: string, args: Json, db: any): Promise<Json> {
   const rpc = async (fn: string, a?: Json) => {
     const { data, error } = await db.rpc(fn, a);
