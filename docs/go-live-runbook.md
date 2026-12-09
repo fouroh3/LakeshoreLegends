@@ -13,6 +13,7 @@ Production = Apps Script + Firestore until the steps below are done. Nothing her
 ## Runtime switch (no rebuild, no Netlify deploy)
 1. Put a file `config/backend.json` on the public R2 bucket (uploaded by hand):
    - Supabase: `{"backend":"supabase","apiUrl":"https://fizausrzgmbleznvwnpv.supabase.co/functions/v1/game-api"}`
+   - Optional `"region"` (default `ca-central-1`) pins the function next to the database; the site adds it to every game-api call.
    - Fallback: `{"backend":"appsscript"}`
    Serve it with a short cache (`Cache-Control: max-age=30`) and CORS allowing the site origin.
 2. Set `VITE_BACKEND_CONFIG_URL` to that file's URL in the ONE merge/deploy to main.

@@ -7,7 +7,7 @@
 //
 // With no settings file configured the site behaves exactly as before (Apps Script + Firestore).
 
-export type RuntimeBackend = { backend: "supabase" | "appsscript"; apiUrl: string };
+export type RuntimeBackend = { backend: "supabase" | "appsscript"; apiUrl: string; region?: string };
 
 declare global {
   interface Window {

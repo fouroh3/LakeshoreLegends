@@ -11,7 +11,7 @@ function parse(raw: any): RuntimeBackend | null {
   if (!raw || typeof raw !== "object") return null;
   if (raw.backend === "appsscript") return { backend: "appsscript", apiUrl: "" };
   if (raw.backend === "supabase" && /^https:\/\//i.test(String(raw.apiUrl || ""))) {
-    return { backend: "supabase", apiUrl: String(raw.apiUrl) };
+    return { backend: "supabase", apiUrl: String(raw.apiUrl), region: String(raw.region || "ca-central-1") };
   }
   return null;
 }
@@ -48,9 +48,26 @@ async function resolveBackend(): Promise<RuntimeBackend | null> {
   }
 }
 
+// Pin game-api calls to the region next to the database (query parameter: no CORS preflight, no extra header).
+function pinRegion(backend: RuntimeBackend) {
+  if (backend.backend !== "supabase" || !backend.region || typeof window.fetch !== "function") return;
+  const base = backend.apiUrl.replace(/\/+$/, "");
+  const region = encodeURIComponent(backend.region);
+  const original = window.fetch.bind(window);
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input === "string" && input.startsWith(base) && !input.includes("forceFunctionRegion=")) {
+      input += (input.includes("?") ? "&" : "?") + `forceFunctionRegion=${region}`;
+    }
+    return original(input as any, init);
+  }) as typeof window.fetch;
+}
+
 resolveBackend()
   .then((backend) => {
-    if (backend) window.__LL_BACKEND__ = backend;
+    if (backend) {
+      window.__LL_BACKEND__ = backend;
+      pinRegion(backend);
+    }
   })
   .finally(() => {
     void import("./main");
