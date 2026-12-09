@@ -35,6 +35,10 @@ export function useBattleControl(pageActive: boolean, isTeacher: boolean) {
   const [battleRows, setBattleRows] = useState<BattleControlRow[]>([]);
   const abortRef = useRef<AbortController | null>(null);
   const runningRef = useRef(false);
+  // Read through a ref so refreshOnce stays stable. Depending on battleRows restarted the
+  // polling effect after every response, which fetched again immediately, in a loop.
+  const rowsRef = useRef<BattleControlRow[]>([]);
+  rowsRef.current = battleRows;
   const aliveRef = useRef(true);
 
   const battleControlUrl = useCallback(
@@ -97,7 +101,7 @@ export function useBattleControl(pageActive: boolean, isTeacher: boolean) {
 
   const refreshOnce = useCallback(async (): Promise<BattleControlRow[]> => {
   if (runningRef.current) {
-    return battleRows;
+    return rowsRef.current;
   }
 
   runningRef.current = true;
@@ -132,14 +136,14 @@ export function useBattleControl(pageActive: boolean, isTeacher: boolean) {
     return parsed;
   } catch (e: any) {
     if (e?.name === "AbortError") {
-      return battleRows;
+      return rowsRef.current;
     }
 
     throw e;
   } finally {
     runningRef.current = false;
   }
-}, [battleControlUrl, normalizeRows, battleRows]);
+}, [battleControlUrl, normalizeRows]);
 
   useEffect(() => {
     aliveRef.current = true;
