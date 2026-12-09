@@ -294,7 +294,7 @@ begin
 
   select string_agg(distinct c.homeroom, ', ') into v_names from public.battle_controls c
   where c.status in ('ACTIVE','PAUSED')
-    and (c.homeroom in (v_leader, v_pair) or c.pair_to in (v_leader, v_pair) or c.leader_homeroom in (v_leader, v_pair));
+    and (c.homeroom in (v_leader, nullif(v_pair, '')) or c.pair_to in (v_leader, nullif(v_pair, '')) or c.leader_homeroom in (v_leader, nullif(v_pair, '')));
   if v_names is not null then
     raise exception 'Cannot start battle: % already belong to an active or paused battle. End that battle first.', v_names;
   end if;
