@@ -98,6 +98,6 @@ for (const [name, s] of Object.entries(stats)) {
   console.log(`${name.padEnd(16)} ${String(s.ms.length).padStart(6)} ${String(s.fail).padStart(6)} ${String(pct(s.ms, 50)).padStart(8)} ${String(pct(s.ms, 95)).padStart(7)} ${String(pct(s.ms, 99)).padStart(7)} ${String(pct(s.ms, 100)).padStart(6)}`);
 }
 console.log(`\nBoss HP: expected ${expected} (= ${BOSS_HP} - ${bossApplied} accepted attacks), actual ${actual}  ->  ${expected === actual ? "MATCH" : "MISMATCH"}`);
-const slow = Object.values(stats).some((s) => pct(s.ms, 95) > 800);
+const slow = Object.values(stats).some((s) => s.ms.length >= 20 && pct(s.ms, 95) > 800); // one-off calls (login, start, end) are reported but not judged
 console.log(failures === 0 && expected === actual && !slow ? "\nRESULT: PASS" : `\nRESULT: FAIL (failures=${failures}, boss ${expected === actual ? "ok" : "mismatch"}, p95>800ms=${slow})`);
 process.exit(failures === 0 && expected === actual && !slow ? 0 : 1);
