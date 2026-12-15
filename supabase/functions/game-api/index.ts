@@ -102,8 +102,22 @@ async function verifyTeacher(request: Request, args: Json): Promise<{ token: str
   throw new ApiError("Teacher authorization failed.");
 }
 
+// ---------------------------------------------------------------------------
+// Student sessions (world): homeroom + personal code -> server-issued token (hash stored).
+// ---------------------------------------------------------------------------
+const STUDENT_TTL_SECONDS = 8 * 60 * 60;
+
+async function verifyStudent(args: Json): Promise<string> {
+  const token = norm(args.studentToken);
+  if (!token) throw new ApiError("Sign in to the world first.");
+  const studentId = await rpc("api_student_session_resolve", { p_hash: await sha256Hex(token) });
+  if (!studentId || typeof studentId !== "string") throw new ApiError("Your session has ended. Sign in again.");
+  return studentId;
+}
+
 function stripAuth(args: Json): Json {
   const copy = { ...args };
+  delete copy.studentToken;
   delete copy.teacherToken;
   delete copy.passcode;
   delete copy.action;
@@ -149,6 +163,10 @@ const publicPost: Record<string, string> = {
   guildaction: "api_guild_action_submit",
 };
 
+// action -> RPC for signed-in student actions (world). studentId is always taken from the
+// student session, never from the request. The progression thread adds its routes here.
+const studentPost: Record<string, string> = {};
+
 // action -> RPC for teacher/admin writes (valid teacher token or passcode required)
 const teacherPost: Record<string, string> = {
   battleteacherstart: "api_battle_start",
@@ -168,6 +186,8 @@ const teacherPost: Record<string, string> = {
   // Progression (world): teacher-recorded effort. Student-facing progression
   // actions are routed once the world's student session sign-in exists.
   adminawarddeed: "api_teacher_award_deed",
+  adminissueworldcodes: "api_admin_issue_world_codes",
+  adminworldcodestatus: "api_admin_world_code_status",
   adminupdatestudent: "api_admin_update_student",
   adminarchivestudent: "api_admin_archive_student",
   adminarchivedstudents: "api_admin_archived_students",
@@ -217,6 +237,26 @@ async function handle(request: Request): Promise<Response> {
   }
   if (publicGet[action] && request.method !== "POST") return json(await publicGet[action](args));
   if (publicGet[action] && !publicPost[action] && !teacherPost[action]) return json(await publicGet[action](args));
+
+  // ---- student sign-in (world) ----
+  if (action === "studentsignin") {
+    if (request.method !== "POST") throw new ApiError("Use POST for this action.");
+    const token = randomToken();
+    const result = (await rpc("api_student_sign_in", {
+      p: { homeroom: norm(args.homeroom), code: norm(args.code), tokenHash: await sha256Hex(token), ttlSeconds: STUDENT_TTL_SECONDS, client: clientKey(request) },
+    })) as Json;
+    return json(result && result.ok === true ? { ...result, studentToken: token } : result);
+  }
+  if (action === "studentsignout") {
+    const token = norm(args.studentToken);
+    if (token) await rpc("api_student_sign_out", { p_hash: await sha256Hex(token) });
+    return json({ ok: true });
+  }
+  if (studentPost[action]) {
+    if (request.method !== "POST") throw new ApiError("Use POST for this action.");
+    const studentId = await verifyStudent(args);
+    return json(await runRpc(studentPost[action], { ...stripAuth(args), studentId }));
+  }
 
   // ---- teacher login ----
   if (action === "battleteacherlogin") {
