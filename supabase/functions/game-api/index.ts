@@ -165,6 +165,9 @@ const teacherPost: Record<string, string> = {
   adminmigrateplayerstate: "api_admin_migrate_player_state",
   admininventorysnapshot: "api_admin_inventory_snapshot",
   adminadjustinventory: "api_admin_adjust_inventory",
+  // Progression (world): teacher-recorded effort. Student-facing progression
+  // actions are routed once the world's student session sign-in exists.
+  adminawarddeed: "api_teacher_award_deed",
   adminupdatestudent: "api_admin_update_student",
   adminarchivestudent: "api_admin_archive_student",
   adminarchivedstudents: "api_admin_archived_students",
