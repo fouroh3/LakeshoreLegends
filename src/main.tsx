@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import FinalExaminerRaid from "./pages/battle/FinalExaminerRaid";
@@ -19,6 +19,8 @@ import "./finalExaminerSealBreakFix.css";
 import "./finalExaminerBoardLayout";
 import "./statBarFix.css";
 
+const WorldPage = lazy(() => import("./world/WorldPage"));
+
 const finalExaminerPath = window.location.pathname
   .replace(/^\/+|\/+$/g, "")
   .toLowerCase();
@@ -27,8 +29,18 @@ const isFinalExaminerRoute =
   finalExaminerPath === "finalexaminer" ||
   finalExaminerPath === "finalexaminer/teacher";
 
+const isWorldRoute = finalExaminerPath === "world";
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {isFinalExaminerRoute ? <FinalExaminerRaid /> : <App />}
+    {isWorldRoute ? (
+      <Suspense fallback={null}>
+        <WorldPage />
+      </Suspense>
+    ) : isFinalExaminerRoute ? (
+      <FinalExaminerRaid />
+    ) : (
+      <App />
+    )}
   </React.StrictMode>
 );
