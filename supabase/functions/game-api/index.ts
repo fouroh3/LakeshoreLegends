@@ -165,7 +165,16 @@ const publicPost: Record<string, string> = {
 
 // action -> RPC for signed-in student actions (world). studentId is always taken from the
 // student session, never from the request. The progression thread adds its routes here.
-const studentPost: Record<string, string> = {};
+const studentPost: Record<string, string> = {
+  progressionstate: "api_progression_state",
+  progressionmarkdeedsseen: "api_mark_deeds_seen",
+  progressionrankupskill: "api_rank_up_skill",
+  progressionunlocktechnique: "api_unlock_technique",
+  progressionequipitem: "api_equip_item",
+  progressionuseskillgate: "api_use_skill_gate",
+  progressionstarttrial: "api_start_trial",
+  progressionsubmittrial: "api_submit_trial",
+};
 
 // action -> RPC for teacher/admin writes (valid teacher token or passcode required)
 const teacherPost: Record<string, string> = {
@@ -183,8 +192,7 @@ const teacherPost: Record<string, string> = {
   adminmigrateplayerstate: "api_admin_migrate_player_state",
   admininventorysnapshot: "api_admin_inventory_snapshot",
   adminadjustinventory: "api_admin_adjust_inventory",
-  // Progression (world): teacher-recorded effort. Student-facing progression
-  // actions are routed once the world's student session sign-in exists.
+  // Progression (world): teacher-recorded effort.
   adminawarddeed: "api_teacher_award_deed",
   adminissueworldcodes: "api_admin_issue_world_codes",
   adminworldcodestatus: "api_admin_world_code_status",
