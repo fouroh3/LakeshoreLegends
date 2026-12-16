@@ -62,8 +62,17 @@ begin
   return jsonb_build_object('ok', true, 'raidId', r.raid_id, 'state', r.state);
 end $$;
 
+-- "Healing Elixir", "healing-elixir" and "healing_elixir" are the same card.
+create or replace function public.ll_raid_card_key(p text) returns text
+language sql immutable set search_path = ''
+as $$
+  select trim(both '_' from regexp_replace(lower(coalesce(p, '')), '[^a-z0-9]+', '_', 'g'))
+$$;
+
 -- { outcome: { raidId, classId, bossKey, outcome, rounds, results: [{ studentId, finalHp, xp, ... }] } }
 -- HP: each hero leaves the raid with the HP they ended on. XP: as reviewed by the teacher.
+-- Cards: each results[].cardsUsed entry ({ id, qty }) is taken out of the hero's inventory, matched
+-- loosely ("healing_elixir" == "Healing Elixir"); a card the hero no longer holds is skipped.
 -- Idempotent per raid: a second commit returns the first result.
 create or replace function public.api_raid_commit(p jsonb) returns jsonb
 language plpgsql security definer set search_path = ''
@@ -81,6 +90,14 @@ declare
   v_before integer;
   v_xp_count integer := 0;
   v_skipped jsonb := '[]'::jsonb;
+  c jsonb;
+  v_key text;
+  v_take integer;
+  v_taken integer;
+  v_inv jsonb;
+  v_after jsonb;
+  v_item text;
+  v_card_count integer := 0;
   v_result jsonb;
 begin
   if v_raid = '' or jsonb_typeof(o->'results') <> 'array' then raise exception 'Missing raid outcome'; end if;
@@ -113,6 +130,27 @@ begin
         coalesce(o->>'outcome', '') || ' vs ' || coalesce(o->>'bossKey', ''));
       v_xp_count := v_xp_count + 1;
     end if;
+
+    if jsonb_typeof(r->'cardsUsed') = 'array' then
+      for c in select value from jsonb_array_elements(r->'cardsUsed') loop
+        v_key := public.ll_raid_card_key(c->>'id');
+        v_take := greatest(0, least(20, coalesce((c->>'qty')::integer, 1)));
+        if v_key = '' or v_take = 0 then continue; end if;
+        select coalesce(inventory, '[]'::jsonb) into v_inv from public.player_state where student_id = v_id for update;
+        v_after := '[]'::jsonb;
+        v_taken := 0;
+        for v_item in select x from jsonb_array_elements_text(v_inv) x loop
+          if v_taken < v_take and public.ll_raid_card_key(v_item) = v_key then v_taken := v_taken + 1;
+          else v_after := v_after || to_jsonb(v_item); end if;
+        end loop;
+        if v_taken > 0 then
+          update public.player_state set inventory = v_after, updated_at = now() where student_id = v_id;
+          insert into public.inventory_transactions(request_id, student_id, transaction_type, card_key, card_name, quantity, before_inventory, after_inventory, source, note)
+          values ('raid:' || v_raid || ':' || v_id || ':' || v_key, v_id, 'REMOVE', v_key, coalesce(c->>'id', v_key), v_taken, v_inv, v_after, 'RAID', 'Used in raid ' || v_raid);
+          v_card_count := v_card_count + v_taken;
+        end if;
+      end loop;
+    end if;
   end loop;
 
   if jsonb_array_length(v_entries) > 0 then
@@ -127,8 +165,8 @@ begin
   end if;
 
   v_result := jsonb_build_object('ok', true, 'raidId', v_raid,
-    'message', format('Recorded: HP for %s heroes, XP for %s.', jsonb_array_length(v_entries), v_xp_count),
-    'hpChanged', jsonb_array_length(v_entries), 'xpAwarded', v_xp_count, 'skipped', v_skipped, 'hp', v_hp);
+    'message', format('Recorded: HP for %s heroes, XP for %s, %s used cards removed.', jsonb_array_length(v_entries), v_xp_count, v_card_count),
+    'hpChanged', jsonb_array_length(v_entries), 'xpAwarded', v_xp_count, 'cardsRemoved', v_card_count, 'skipped', v_skipped, 'hp', v_hp);
   update public.mutation_receipts set result = v_result where operation = 'raid_commit' and request_id = v_raid;
   return v_result;
 end $$;
