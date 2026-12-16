@@ -25,8 +25,11 @@ eq((await call("POST", "action=startfinalexaminerraid", { raidId: "r" })).ok, tr
 await call("POST", "action=guildaction", { sessionId: "s", homeroom: "8-1", guild: "Blades", round: 1, guildAction: "ATTACK", event: { requestId: "e1", amount: 3 } });
 eq(calls.filter((c) => c[0] === "api_guild_action_submit").pop()[1].p.action, "ATTACK", "guild action reaches SQL");
 eq((await call("POST", "action=progressionrankupskill", { skillId: "arcana" })).ok, false, "student session required");
-eq((await call("POST", "action=studentsignin", { homeroom: "8-1", code: "WRONG1" })).ok, false, "bad student code");
-const si = await call("POST", "action=studentsignin", { homeroom: "8-1", code: "GOODCD" }); eq([si.ok, typeof si.studentToken], [true, "string"], "student sign-in");
+eq((await call("POST", "action=studentregister", { email: "a@educbe.ca", password: "goodpass1", homeroom: "8-1", code: "WRONG1" })).ok, false, "bad join code");
+const reg = await call("POST", "action=studentregister", { email: "a@educbe.ca", password: "goodpass1", homeroom: "8-1", code: "GOODCD" }); eq([reg.ok, typeof reg.studentToken], [true, "string"], "student register");
+eq((await call("POST", "action=studentlogin", { email: "a@educbe.ca", password: "nope" })).ok, false, "bad password");
+eq((await call("POST", "action=studentlogin&email=a@educbe.ca&password=goodpass1", {})).ok, false, "credentials in the URL are ignored");
+const si = await call("POST", "action=studentlogin", { email: "a@educbe.ca", password: "goodpass1" }); eq([si.ok, typeof si.studentToken], [true, "string"], "student sign-in");
 await call("POST", "action=progressionrankupskill", { skillId: "arcana", studentId: "8-9-999", studentToken: si.studentToken });
 const ru = calls.filter((c) => c[0] === "api_rank_up_skill").pop()[1].p;
 eq([ru.studentId, ru.skillId, ru.studentToken], ["8-1-001", "arcana", undefined], "studentId comes from the session, token stripped");

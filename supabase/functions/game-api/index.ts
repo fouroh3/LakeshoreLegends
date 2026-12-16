@@ -103,7 +103,7 @@ async function verifyTeacher(request: Request, args: Json): Promise<{ token: str
 }
 
 // ---------------------------------------------------------------------------
-// Student sessions (world): homeroom + personal code -> server-issued token (hash stored).
+// Student sessions (world): school email + password -> server-issued token (hash stored).
 // ---------------------------------------------------------------------------
 const STUDENT_TTL_SECONDS = 8 * 60 * 60;
 
@@ -247,12 +247,16 @@ async function handle(request: Request): Promise<Response> {
   if (publicGet[action] && !publicPost[action] && !teacherPost[action]) return json(await publicGet[action](args));
 
   // ---- student sign-in (world) ----
-  if (action === "studentsignin") {
+  // First sign-in or password reset: school email + new password + homeroom + one-time join code.
+  // Every later sign-in: email + password. Passwords travel only in the POST body.
+  if (action === "studentregister" || action === "studentlogin") {
     if (request.method !== "POST") throw new ApiError("Use POST for this action.");
     const token = randomToken();
-    const result = (await rpc("api_student_sign_in", {
-      p: { homeroom: norm(args.homeroom), code: norm(args.code), tokenHash: await sha256Hex(token), ttlSeconds: STUDENT_TTL_SECONDS, client: clientKey(request) },
-    })) as Json;
+    const base = { email: norm(body.email), password: typeof body.password === "string" ? body.password : "",
+      tokenHash: await sha256Hex(token), ttlSeconds: STUDENT_TTL_SECONDS, client: clientKey(request) };
+    const result = (action === "studentregister"
+      ? await rpc("api_student_register", { p: { ...base, homeroom: norm(body.homeroom), code: norm(body.code) } })
+      : await rpc("api_student_login", { p: base })) as Json;
     return json(result && result.ok === true ? { ...result, studentToken: token } : result);
   }
   if (action === "studentsignout") {
