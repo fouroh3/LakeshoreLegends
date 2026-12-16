@@ -178,6 +178,11 @@ const teacherPost: Record<string, string> = {
   adminupdatestore: "api_admin_update_store",
   adminsystemstatus: "api_admin_system_status",
   adminupdatecompanion: "api_admin_update_companion",
+  // Live class raids (Lakeshore Legends World teacher console)
+  raidsave: "api_raid_save",
+  raidload: "api_raid_load",
+  raidcommit: "api_raid_commit",
+  raidroster: "api_raid_roster",
 };
 // RPCs that take no argument
 const noArg = new Set(["api_admin_currency_snapshot", "api_admin_rollover_preview", "api_admin_migrate_player_state", "api_admin_inventory_snapshot",
