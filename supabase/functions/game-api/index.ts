@@ -194,6 +194,8 @@ const teacherPost: Record<string, string> = {
   adminadjustinventory: "api_admin_adjust_inventory",
   // Progression (world): teacher-recorded effort.
   adminawarddeed: "api_teacher_award_deed",
+  adminteacheraccounts: "api_admin_teacher_accounts",
+  adminsetteacher: "api_admin_set_teacher",
   adminissueworldcodes: "api_admin_issue_world_codes",
   adminworldcodestatus: "api_admin_world_code_status",
   adminupdatestudent: "api_admin_update_student",
@@ -274,6 +276,33 @@ async function handle(request: Request): Promise<Response> {
   if (action === "battleteacherlogin") {
     const verified = await verifyTeacher(request, args);
     return json({ ok: true, teacherToken: verified.token, expiresInSeconds: TOKEN_TTL_SECONDS, now: now() });
+  }
+  // Teacher accounts: school email + password. "teachersetup" sets the first password (or resets a
+  // forgotten one) and needs the shared teacher passcode, which proves the person is a teacher
+  // without sending any email. Both return the same teacherToken as battleteacherlogin.
+  if (action === "teacherlogin" || action === "teachersetup") {
+    if (request.method !== "POST") throw new ApiError("Use POST for this action.");
+    const client = clientKey(request);
+    if (action === "teachersetup") {
+      const configured = (Deno.env.get("TEACHER_PASSCODE_SHA256") || "").trim().toLowerCase();
+      if ((await rpc("api_teacher_login_blocked", { p_client: client })) === true) {
+        throw new ApiError("Too many failed teacher logins. Wait a few minutes and try again.");
+      }
+      if (!configured || (await sha256Hex(norm(body.passcode))) !== configured) {
+        await rpc("api_teacher_login_failed", { p_client: client });
+        throw new ApiError("The teacher passcode was not right.");
+      }
+    }
+    const token = randomToken();
+    const payload = { email: norm(body.email), password: typeof body.password === "string" ? body.password : "",
+      tokenHash: await sha256Hex(token), ttlSeconds: TOKEN_TTL_SECONDS, client };
+    // A teacher can sign in with the shared teacher password (same secret as the passcode) or, once they
+    // have set one up, their own password. Either way the email must be on the teacher allowlist.
+    const configuredHash = (Deno.env.get("TEACHER_PASSCODE_SHA256") || "").trim().toLowerCase();
+    const shared = action === "teacherlogin" && !!configuredHash && !!payload.password && (await sha256Hex(payload.password)) === configuredHash;
+    const fn = action === "teachersetup" ? "api_teacher_account_set_password" : shared ? "api_teacher_shared_login" : "api_teacher_account_login";
+    const result = (await rpc(fn, { p: payload })) as Json;
+    return json(result && result.ok === true ? { ...result, teacherToken: token, now: now() } : result);
   }
   if (action === "battleteachersync") {
     const verified = await verifyTeacher(request, args);

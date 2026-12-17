@@ -33,5 +33,14 @@ const si = await call("POST", "action=studentlogin", { email: "a@educbe.ca", pas
 await call("POST", "action=progressionrankupskill", { skillId: "arcana", studentId: "8-9-999", studentToken: si.studentToken });
 const ru = calls.filter((c) => c[0] === "api_rank_up_skill").pop()[1].p;
 eq([ru.studentId, ru.skillId, ru.studentToken], ["8-1-001", "arcana", undefined], "studentId comes from the session, token stripped");
+eq((await call("POST", "action=teacherlogin", { email: "t@cbe.ab.ca", password: "pass" })).ok, true, "teacher signs in with the shared password");
+const tl = await call("POST", "action=teacherlogin", { email: "t@cbe.ab.ca", password: "pass" });
+eq(calls.filter((c) => c[0] === "api_teacher_shared_login").length > 0, true, "shared password routes to the allowlist check");
+eq((await call("POST", "action=battleteacherstart", { homeroom: "8-1", teacherToken: tl.teacherToken })).ok, true, "teacher account token works for teacher actions");
+eq((await call("POST", "action=teacherlogin", { email: "who@cbe.ab.ca", password: "pass" })).ok, false, "unlisted email refused");
+eq((await call("POST", "action=teacherlogin", { email: "t@cbe.ab.ca", password: "personal-pass-1" })).ok, true, "personal password path");
+eq(calls.filter((c) => c[0] === "api_teacher_account_login").length, 1, "non-shared password routes to personal login");
+eq((await call("POST", "action=teachersetup", { email: "t@cbe.ab.ca", password: "a long password", passcode: "nope" })).ok, false, "setup needs the passcode");
+eq((await call("POST", "action=teachersetup", { email: "t@cbe.ab.ca", password: "a long password", passcode: "pass" })).ok, true, "setup with passcode");
 eq((await call("GET", "action=nope")).ok, false, "unknown");
 console.log("ROUTER TESTS PASSED");
