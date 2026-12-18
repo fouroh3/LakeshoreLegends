@@ -209,6 +209,11 @@ const teacherPost: Record<string, string> = {
   admincontentlist: "api_admin_content_list",
   admincontentsave: "api_admin_content_save",
   admincontentdelete: "api_admin_content_delete",
+  adminstudentlist: "api_admin_student_list",
+  adminstudentdetail: "api_admin_student_detail",
+  adminstudentedit: "api_admin_student_edit",
+  adminstudentaccount: "api_admin_student_account",
+  adminstudentaudit: "api_admin_student_audit",
   adminteacheraccounts: "api_admin_teacher_accounts",
   adminsetteacher: "api_admin_set_teacher",
   adminissueworldcodes: "api_admin_issue_world_codes",
@@ -348,7 +353,9 @@ async function handle(request: Request): Promise<Response> {
   if (teacherPost[action]) {
     if (request.method !== "POST") throw new ApiError("Use POST for this action.");
     const verified = await verifyTeacher(request, args);
-    return json(withToken(await runRpc(teacherPost[action], stripAuth(args)), verified.token));
+    // `actor` (the signed-in teacher's email) is always set by the server, never by the request.
+    const actor = (await rpc("ll_teacher_actor", { p_hash: await sha256Hex(verified.token) })) as string;
+    return json(withToken(await runRpc(teacherPost[action], { ...stripAuth(args), actor }), verified.token));
   }
 
   // ---- media (R2). Files stay in R2; only configuration/URLs live in Postgres. ----

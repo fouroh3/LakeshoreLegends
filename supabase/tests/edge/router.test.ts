@@ -37,6 +37,11 @@ eq((await call("POST", "action=teacherlogin", { email: "t@cbe.ab.ca", password: 
 const tl = await call("POST", "action=teacherlogin", { email: "t@cbe.ab.ca", password: "pass" });
 eq(calls.filter((c) => c[0] === "api_teacher_shared_login").length > 0, true, "shared password routes to the allowlist check");
 eq((await call("POST", "action=battleteacherstart", { homeroom: "8-1", teacherToken: tl.teacherToken })).ok, true, "teacher account token works for teacher actions");
+await call("POST", "action=adminstudentedit", { studentId: "8-1-001", actor: "forged@x.ca", teacherToken: tl.teacherToken, changes: {} });
+eq(calls.filter((c) => c[0] === "api_admin_student_edit").pop()[1].p.actor !== "forged@x.ca", true, "actor is set by the server, not the request");
+eq((await call("POST", "action=adminstudentlist", {})).ok, false, "student list needs a teacher");
+eq((await call("POST", "action=admincontentsave", { kind: "arc", item: {} })).ok, false, "content authoring needs a teacher");
+eq((await call("POST", "action=worldspendxp", { target: "STR" })).ok, false, "Shrine needs a student session");
 eq((await call("POST", "action=teacherlogin", { email: "who@cbe.ab.ca", password: "pass" })).ok, false, "unlisted email refused");
 eq((await call("POST", "action=teacherlogin", { email: "t@cbe.ab.ca", password: "personal-pass-1" })).ok, true, "personal password path");
 eq(calls.filter((c) => c[0] === "api_teacher_account_login").length, 1, "non-shared password routes to personal login");
