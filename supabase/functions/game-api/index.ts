@@ -174,6 +174,12 @@ const studentPost: Record<string, string> = {
   progressionuseskillgate: "api_use_skill_gate",
   progressionstarttrial: "api_start_trial",
   progressionsubmittrial: "api_submit_trial",
+  worldspendxp: "api_world_spend_xp",
+  worldshrinestatus: "api_shrine_status",
+  worldtrialcatalog: "api_trial_catalog",
+  worldbountyboard: "api_bounty_board",
+  worldacceptbounty: "api_accept_bounty",
+  worldcontent: "api_content_published",
 };
 
 // action -> RPC for teacher/admin writes (valid teacher token or passcode required)
@@ -194,6 +200,15 @@ const teacherPost: Record<string, string> = {
   adminadjustinventory: "api_admin_adjust_inventory",
   // Progression (world): teacher-recorded effort.
   adminawarddeed: "api_teacher_award_deed",
+  admintrialbanks: "api_admin_trial_banks",
+  adminsavetrialbank: "api_admin_save_trial_bank",
+  admindeletetrialbank: "api_admin_delete_trial_bank",
+  adminbounties: "api_admin_bounties",
+  adminsavebounty: "api_admin_save_bounty",
+  adminclosebounty: "api_admin_close_bounty",
+  admincontentlist: "api_admin_content_list",
+  admincontentsave: "api_admin_content_save",
+  admincontentdelete: "api_admin_content_delete",
   adminteacheraccounts: "api_admin_teacher_accounts",
   adminsetteacher: "api_admin_set_teacher",
   adminissueworldcodes: "api_admin_issue_world_codes",
