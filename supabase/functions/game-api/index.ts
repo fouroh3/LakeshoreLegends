@@ -102,8 +102,22 @@ async function verifyTeacher(request: Request, args: Json): Promise<{ token: str
   throw new ApiError("Teacher authorization failed.");
 }
 
+// ---------------------------------------------------------------------------
+// Student sessions (world): school email + password -> server-issued token (hash stored).
+// ---------------------------------------------------------------------------
+const STUDENT_TTL_SECONDS = 8 * 60 * 60;
+
+async function verifyStudent(args: Json): Promise<string> {
+  const token = norm(args.studentToken);
+  if (!token) throw new ApiError("Sign in to the world first.");
+  const studentId = await rpc("api_student_session_resolve", { p_hash: await sha256Hex(token) });
+  if (!studentId || typeof studentId !== "string") throw new ApiError("Your session has ended. Sign in again.");
+  return studentId;
+}
+
 function stripAuth(args: Json): Json {
   const copy = { ...args };
+  delete copy.studentToken;
   delete copy.teacherToken;
   delete copy.passcode;
   delete copy.action;
@@ -149,6 +163,27 @@ const publicPost: Record<string, string> = {
   guildaction: "api_guild_action_submit",
 };
 
+// action -> RPC for signed-in student actions (world). studentId is always taken from the
+// student session, never from the request. The progression thread adds its routes here.
+const studentPost: Record<string, string> = {
+  progressionstate: "api_progression_state",
+  progressionmarkdeedsseen: "api_mark_deeds_seen",
+  progressionrankupskill: "api_rank_up_skill",
+  progressionunlocktechnique: "api_unlock_technique",
+  progressionequipitem: "api_equip_item",
+  progressionuseskillgate: "api_use_skill_gate",
+  progressionstarttrial: "api_start_trial",
+  progressionsubmittrial: "api_submit_trial",
+  worldstateget: "api_world_state_get",
+  worldstateput: "api_world_state_put",
+  worldspendxp: "api_world_spend_xp",
+  worldshrinestatus: "api_shrine_status",
+  worldtrialcatalog: "api_trial_catalog",
+  worldbountyboard: "api_bounty_board",
+  worldacceptbounty: "api_accept_bounty",
+  worldcontent: "api_content_published",
+};
+
 // action -> RPC for teacher/admin writes (valid teacher token or passcode required)
 const teacherPost: Record<string, string> = {
   battleteacherstart: "api_battle_start",
@@ -165,6 +200,28 @@ const teacherPost: Record<string, string> = {
   adminmigrateplayerstate: "api_admin_migrate_player_state",
   admininventorysnapshot: "api_admin_inventory_snapshot",
   adminadjustinventory: "api_admin_adjust_inventory",
+  // Progression (world): teacher-recorded effort.
+  adminawarddeed: "api_teacher_award_deed",
+  admintrialbanks: "api_admin_trial_banks",
+  adminsavetrialbank: "api_admin_save_trial_bank",
+  admindeletetrialbank: "api_admin_delete_trial_bank",
+  adminbounties: "api_admin_bounties",
+  adminsavebounty: "api_admin_save_bounty",
+  adminclosebounty: "api_admin_close_bounty",
+  admincontentlist: "api_admin_content_list",
+  admincontentsave: "api_admin_content_save",
+  admincontentdelete: "api_admin_content_delete",
+  adminworldstateget: "api_admin_world_state_get",
+  adminworldstateset: "api_admin_world_state_set",
+  adminstudentlist: "api_admin_student_list",
+  adminstudentdetail: "api_admin_student_detail",
+  adminstudentedit: "api_admin_student_edit",
+  adminstudentaccount: "api_admin_student_account",
+  adminstudentaudit: "api_admin_student_audit",
+  adminteacheraccounts: "api_admin_teacher_accounts",
+  adminsetteacher: "api_admin_set_teacher",
+  adminissueworldcodes: "api_admin_issue_world_codes",
+  adminworldcodestatus: "api_admin_world_code_status",
   adminupdatestudent: "api_admin_update_student",
   adminarchivestudent: "api_admin_archive_student",
   adminarchivedstudents: "api_admin_archived_students",
@@ -215,10 +272,61 @@ async function handle(request: Request): Promise<Response> {
   if (publicGet[action] && request.method !== "POST") return json(await publicGet[action](args));
   if (publicGet[action] && !publicPost[action] && !teacherPost[action]) return json(await publicGet[action](args));
 
+  // ---- student sign-in (world) ----
+  // First sign-in or password reset: school email + new password + homeroom + one-time join code.
+  // Every later sign-in: email + password. Passwords travel only in the POST body.
+  if (action === "studentregister" || action === "studentlogin") {
+    if (request.method !== "POST") throw new ApiError("Use POST for this action.");
+    const token = randomToken();
+    const base = { email: norm(body.email), password: typeof body.password === "string" ? body.password : "",
+      tokenHash: await sha256Hex(token), ttlSeconds: STUDENT_TTL_SECONDS, client: clientKey(request) };
+    const result = (action === "studentregister"
+      ? await rpc("api_student_register", { p: { ...base, homeroom: norm(body.homeroom), code: norm(body.code) } })
+      : await rpc("api_student_login", { p: base })) as Json;
+    return json(result && result.ok === true ? { ...result, studentToken: token } : result);
+  }
+  if (action === "studentsignout") {
+    const token = norm(args.studentToken);
+    if (token) await rpc("api_student_sign_out", { p_hash: await sha256Hex(token) });
+    return json({ ok: true });
+  }
+  if (studentPost[action]) {
+    if (request.method !== "POST") throw new ApiError("Use POST for this action.");
+    const studentId = await verifyStudent(args);
+    return json(await runRpc(studentPost[action], { ...stripAuth(args), studentId }));
+  }
+
   // ---- teacher login ----
   if (action === "battleteacherlogin") {
     const verified = await verifyTeacher(request, args);
     return json({ ok: true, teacherToken: verified.token, expiresInSeconds: TOKEN_TTL_SECONDS, now: now() });
+  }
+  // Teacher accounts: school email + password. "teachersetup" sets the first password (or resets a
+  // forgotten one) and needs the shared teacher passcode, which proves the person is a teacher
+  // without sending any email. Both return the same teacherToken as battleteacherlogin.
+  if (action === "teacherlogin" || action === "teachersetup") {
+    if (request.method !== "POST") throw new ApiError("Use POST for this action.");
+    const client = clientKey(request);
+    if (action === "teachersetup") {
+      const configured = (Deno.env.get("TEACHER_PASSCODE_SHA256") || "").trim().toLowerCase();
+      if ((await rpc("api_teacher_login_blocked", { p_client: client })) === true) {
+        throw new ApiError("Too many failed teacher logins. Wait a few minutes and try again.");
+      }
+      if (!configured || (await sha256Hex(norm(body.passcode))) !== configured) {
+        await rpc("api_teacher_login_failed", { p_client: client });
+        throw new ApiError("The teacher passcode was not right.");
+      }
+    }
+    const token = randomToken();
+    const payload = { email: norm(body.email), password: typeof body.password === "string" ? body.password : "",
+      tokenHash: await sha256Hex(token), ttlSeconds: TOKEN_TTL_SECONDS, client };
+    // A teacher can sign in with the shared teacher password (same secret as the passcode) or, once they
+    // have set one up, their own password. Either way the email must be on the teacher allowlist.
+    const configuredHash = (Deno.env.get("TEACHER_PASSCODE_SHA256") || "").trim().toLowerCase();
+    const shared = action === "teacherlogin" && !!configuredHash && !!payload.password && (await sha256Hex(payload.password)) === configuredHash;
+    const fn = action === "teachersetup" ? "api_teacher_account_set_password" : shared ? "api_teacher_shared_login" : "api_teacher_account_login";
+    const result = (await rpc(fn, { p: payload })) as Json;
+    return json(result && result.ok === true ? { ...result, teacherToken: token, now: now() } : result);
   }
   if (action === "battleteachersync") {
     const verified = await verifyTeacher(request, args);
@@ -249,7 +357,9 @@ async function handle(request: Request): Promise<Response> {
   if (teacherPost[action]) {
     if (request.method !== "POST") throw new ApiError("Use POST for this action.");
     const verified = await verifyTeacher(request, args);
-    return json(withToken(await runRpc(teacherPost[action], stripAuth(args)), verified.token));
+    // `actor` (the signed-in teacher's email) is always set by the server, never by the request.
+    const actor = (await rpc("ll_teacher_actor", { p_hash: await sha256Hex(verified.token) })) as string;
+    return json(withToken(await runRpc(teacherPost[action], { ...stripAuth(args), actor }), verified.token));
   }
 
   // ---- media (R2). Files stay in R2; only configuration/URLs live in Postgres. ----
