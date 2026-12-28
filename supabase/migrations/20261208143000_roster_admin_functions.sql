@@ -373,7 +373,16 @@ as $$
     'missingPlayerStateIds', coalesce((select jsonb_agg(s.student_id order by s.student_id) from public.students s
         where s.roster_status = 'ACTIVE' and not exists (select 1 from public.player_state ps where ps.student_id = s.student_id)), '[]'::jsonb),
     'migrationRequired', false, 'playerStateRows', (select count(*) from public.students),
-    'reservedStudentIds', coalesce((select jsonb_agg(student_id order by student_id) from public.students), '[]'::jsonb), 'now', now())
+    'reservedStudentIds', coalesce((select jsonb_agg(student_id order by student_id) from public.students), '[]'::jsonb),
+    'adminApiVersion', '2026-09-18.2',
+    'mediaConfigured', coalesce((select (v->>'accountId', v->>'accessKeyId', v->>'secretEnc', v->>'bucket', v->>'publicBaseUrl') is not null
+        and coalesce(v->>'accountId','') <> '' and coalesce(v->>'accessKeyId','') <> '' and coalesce(v->>'secretEnc','') <> ''
+        and coalesce(v->>'bucket','') <> '' and coalesce(v->>'publicBaseUrl','') <> ''
+        from (select setting_value as v from public.app_settings where setting_key = 'media_r2') q), false),
+    'mediaProvider', 'R2',
+    'mediaBucket', coalesce((select setting_value->>'bucket' from public.app_settings where setting_key = 'media_r2'), ''),
+    'mediaPublicBaseUrl', coalesce((select setting_value->>'publicBaseUrl' from public.app_settings where setting_key = 'media_r2'), ''),
+    'now', now())
 $$;
 
 create or replace function public.api_admin_migrate_player_state() returns jsonb
