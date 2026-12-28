@@ -167,6 +167,7 @@ const publicPost: Record<string, string> = {
 // student session, never from the request. The progression thread adds its routes here.
 const studentPost: Record<string, string> = {
   progressionstate: "api_progression_state",
+  studenthero: "api_student_hero",
   progressionmarkdeedsseen: "api_mark_deeds_seen",
   progressionrankupskill: "api_rank_up_skill",
   progressionunlocktechnique: "api_unlock_technique",
@@ -294,6 +295,19 @@ async function handle(request: Request): Promise<Response> {
     const token = norm(args.studentToken);
     if (token) await rpc("api_student_sign_out", { p_hash: await sha256Hex(token) });
     return json({ ok: true });
+  }
+  // ---- relay admission (the presence/raid relay calls these; every answer but ok:true is a refusal) ----
+  if (action === "relayverify") {
+    if (request.method !== "POST") return json({ ok: false });
+    const token = norm(body.token);
+    if (!token) return json({ ok: false });
+    const r = (await rpc("api_relay_verify", { p_hash: await sha256Hex(token), p_id: norm(body.id), p_room: norm(body.room) })) as Json;
+    return json({ ok: r?.ok === true });
+  }
+  if (action === "relayverifyhost") {
+    if (request.method !== "POST") return json({ ok: false });
+    const token = norm(body.token);
+    return json({ ok: !!token && (await rpc("api_teacher_session_valid", { p_hash: await sha256Hex(token) })) === true });
   }
   if (studentPost[action]) {
     if (request.method !== "POST") throw new ApiError("Use POST for this action.");
