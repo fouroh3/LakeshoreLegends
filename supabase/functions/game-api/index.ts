@@ -139,6 +139,24 @@ const publicGet: Record<string, (a: Json) => Promise<unknown>> = {
   bossstate: (a) => rpc("api_boss_state", { p_instance: norm(a.bossInstanceId), p_key: norm(a.bossKey) }),
   finalexaminerstate: (a) => rpc("api_final_examiner_state", { p_raid: norm(a.raidId) }),
   battlecontrol: () => rpc("api_battle_control"),
+  // Everything the student battle page refreshes, in one request (one function invocation).
+  battlepoll: async () => {
+    const [control, hp] = await Promise.all([rpc("api_battle_control"), rpc("api_hp_all")]);
+    const live = new Map<string, string>();
+    for (const row of ((control as Json)?.rows as Json[]) || []) {
+      const id = norm(row.bossInstanceId);
+      if (id && ["ACTIVE", "PAUSED"].includes(norm(row.status))) live.set(id, norm(row.bossKey));
+    }
+    const bosses: Json = {};
+    await Promise.all([...live].map(async ([id, key]) => {
+      try {
+        bosses[id] = await rpc("api_boss_state", { p_instance: id, p_key: key });
+      } catch (_) {
+        // One missing boss must not blank the whole page.
+      }
+    }));
+    return { ok: true, control, hp, bosses };
+  },
   xpstate: () => rpc("api_xp_state"),
   xpsummary: (a) => rpc("api_xp_summary", { p: { studentId: a.studentId, includeHistory: truthy(a.includeHistory), includeAttributes: truthy(a.includeAttributes) } }),
   skillsummary: (a) => rpc("api_skill_summary", { p: { studentId: a.studentId, includeHistory: truthy(a.includeHistory) } }),
