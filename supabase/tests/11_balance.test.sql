@@ -10,7 +10,7 @@ begin
 
   update public.progression_settings set renown_multiplier = 1.0 where id; -- 04 changes it
   r := public.api_game_rules();
-  assert (r->>'renownMultiplier')::numeric = 1.0 and (r->'raidXp'->>'win')::int = 5 and (r->>'adventureXpMonthly')::int = 2, 'defaults: ' || r::text;
+  assert (r->>'renownMultiplier')::numeric = 1.0 and r->'raidXp' = '{"win":5,"stand":5,"fallen":0}'::jsonb and (r->>'adventureXpMonthly')::int = 2, 'defaults: ' || r::text;
   assert r::text !~* 'pin', 'the store PIN is never in the public rules';
 
   -- Adventure points become XP, at most two a month, however many points a device claims.

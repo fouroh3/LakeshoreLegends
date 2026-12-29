@@ -5,7 +5,7 @@
 
 alter table public.progression_settings
   add column if not exists raid_xp_win integer not null default 5 check (raid_xp_win between 0 and 50),
-  add column if not exists raid_xp_stand integer not null default 2 check (raid_xp_stand between 0 and 50),
+  add column if not exists raid_xp_stand integer not null default 5 check (raid_xp_stand between 0 and 50),
   add column if not exists raid_xp_fallen integer not null default 0 check (raid_xp_fallen between 0 and 50),
   add column if not exists adventure_xp_monthly integer not null default 2 check (adventure_xp_monthly between 0 and 20),
   add column if not exists adventure_points_per_xp integer not null default 40 check (adventure_points_per_xp between 5 and 1000),
