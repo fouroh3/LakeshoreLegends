@@ -15,6 +15,9 @@ begin
   raise exception 'expected error containing "%" but statement succeeded', p_fragment;
 end $$;
 
+-- These checks were written for the first pacing (2.5); the default is now 1.0, see 20261229190000_balance.sql.
+update public.progression_settings set renown_multiplier = 2.5 where id;
+
 do $$
 declare r jsonb; v_attempt bigint; v_answers jsonb := '{}'; q record;
 begin
