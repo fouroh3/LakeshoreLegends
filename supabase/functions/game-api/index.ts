@@ -158,6 +158,7 @@ const publicGet: Record<string, (a: Json) => Promise<unknown>> = {
     return { ok: true, control, hp, bosses };
   },
   xpstate: () => rpc("api_xp_state"),
+  gamerules: () => rpc("api_game_rules"),
   xpsummary: (a) => rpc("api_xp_summary", { p: { studentId: a.studentId, includeHistory: truthy(a.includeHistory), includeAttributes: truthy(a.includeAttributes) } }),
   skillsummary: (a) => rpc("api_skill_summary", { p: { studentId: a.studentId, includeHistory: truthy(a.includeHistory) } }),
   skillsnapshot: () => rpc("api_skill_snapshot"),
@@ -253,6 +254,8 @@ const teacherPost: Record<string, string> = {
   adminstoresnapshot: "api_admin_store_snapshot",
   adminupdatestore: "api_admin_update_store",
   adminsystemstatus: "api_admin_system_status",
+  adminbalance: "api_admin_balance",
+  adminsavebalance: "api_admin_save_balance",
   adminupdatecompanion: "api_admin_update_companion",
   // Live class raids (Lakeshore Legends World teacher console)
   raidsave: "api_raid_save",
